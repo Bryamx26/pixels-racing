@@ -478,3 +478,6 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .pbar i { position: absolute; inset: 0 auto 0 0; background: var(--ok); }
 .calib { background: var(--panel-2); padding: 8px; margin: 8px 0; font-size: 12px; }
 .calib[hidden] { display: none; }
+
+/* Élément choisi à la manette dans les menus. */
+.pad-focus { outline: 4px solid #ffcc33 !important; outline-offset: 3px; box-shadow: 0 0 0 7px rgba(255, 204, 51, 0.35); }

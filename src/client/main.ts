@@ -11,6 +11,7 @@ import { DriftScore, type DriftEvent } from '../shared/race/driftScore';
 import { LocalRace } from './game/localRace';
 import { OnlineRace } from './game/onlineRace';
 import type { RaceView } from './game/raceView';
+import { GamepadUi } from './input/gamepad';
 import { Controls, DEFAULT_WHEEL, firstPad, isTouchDevice, pedal, type WheelConfig } from './input/controls';
 import { CarFeel } from './feel';
 import { fxPrefs } from './render/speedFx';
@@ -93,6 +94,8 @@ const hud = new Hud(hudEl);
 const sound = new Sound();
 sound.muted = prefs.muted;
 const feel = new CarFeel(sound, () => prefs.vibrate);
+const padUi = new GamepadUi();
+padUi.onConnect = (_kind, name) => toast(`Manette ${name} connectée`.replace('  ', ' '), true);
 
 let conn: Connection | null = null;
 let room: RoomInfo | null = null;
@@ -709,6 +712,7 @@ function soundEvents(events: RaceEvent[], myId: string, meX: number, meY: number
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
+  padUi.poll(now);
   if (roam) {
     roam.frame(now, dt);
     requestAnimationFrame(frame);

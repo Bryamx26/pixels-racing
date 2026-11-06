@@ -9,6 +9,7 @@ import type { RoamView } from '../game/roamView';
 import { WorldRenderer, KIND_COLOR } from '../render/worldRenderer';
 import { OX, mapX, mapY, worldMapImage } from '../render/worldArt';
 import * as ui from '../ui/screens';
+import { currentPadKind, padHelp, padName } from '../input/gamepad';
 
 const MAP_SCALE = 1 / 24;
 
@@ -138,7 +139,9 @@ export class RoamMode {
 
     view.onTick = (me, ev) => this.tick(me, ev);
     this.message('MONDE OUVERT', 1800);
-    setTimeout(() => this.message('M : CARTE · R : ROUTE · défis : franchis les arches', 3000, true), 1900);
+    const k = currentPadKind();
+    const tips = k ? `${k === 'ps' ? 'CREATE' : 'VIEW'} : CARTE · R3 : ROUTE` : 'M : CARTE · R : ROUTE';
+    setTimeout(() => this.message(`${tips} · défis : franchis les arches`, 3000, true), 1900);
   }
 
   dispose(): void {
@@ -245,6 +248,7 @@ export class RoamMode {
         <div class="row"><button data-a="resume">REPRENDRE</button><button class="secondary" data-a="car">CHANGER DE VOITURE</button></div>
         <div class="row"><button class="secondary" data-a="map">CARTE</button><button class="secondary danger" data-a="quit">QUITTER</button></div>
         <div class="keys">↑↓←→ / ZQSD conduire · ESPACE turbo · M carte · R remettre sur la route.<br>
+        Manette ${padName(currentPadKind() ?? 'xbox')} : ${padHelp(currentPadKind() ?? 'xbox')}.<br>
         Défis : franchis une arche violette (drift), bleue (vitesse) ou orange (sprint). Les panneaux ★ se cassent en roulant dessus.</div></div>`,
       {
         resume: () => this.closeMenu(),

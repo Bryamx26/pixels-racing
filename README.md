@@ -35,15 +35,19 @@ Docker : `docker compose up -d --build` (le classement est gardé dans le volume
 
 ## Commandes
 
-| | PC | Mobile | Manette |
-|---|---|---|---|
-| Gaz | ↑ ou Z (W en QWERTY) | GAZ | RT / A |
-| Frein, marche arrière | ↓ ou S | FREIN | LT / B |
-| Diriger | ← → ou Q D | volant à l'écran ou ◀ ▶ | stick gauche |
-| Dérapage | freiner à grande vitesse | FREIN | LT |
-| Turbo | Espace ou Maj | TURBO | X / LB |
-| Objet | E, F, Entrée ou Ctrl | OBJET | Y / RB |
-| Menu | Échap | II | |
+| | PC | Mobile | Manette Xbox | Manette PlayStation |
+|---|---|---|---|---|
+| Gaz (progressif à la gâchette) | ↑ ou Z (W en QWERTY) | GAZ | RT / A | R2 / ✕ |
+| Frein, marche arrière | ↓ ou S | FREIN | LT / B | L2 / ○ |
+| Diriger | ← → ou Q D | volant à l'écran ou ◀ ▶ | stick gauche, croix | stick gauche, croix |
+| Dérapage | freiner à grande vitesse | FREIN | LT | L2 |
+| Turbo | Espace ou Maj | TURBO | X / LB | □ / L1 |
+| Objet | E, F, Entrée ou Ctrl | OBJET | Y / RB | △ / R1 |
+| Menu, pause | Échap | II | MENU | OPTIONS |
+| Carte (monde ouvert) | M | CARTE | VIEW | CREATE |
+| Remise sur la route | R | ROUTE ↺ | L3 / R3 | L3 / R3 |
+
+**Manettes** : Xbox (One, Series, 360), PlayStation (DualShock 4, DualSense) et compatibles, en USB ou Bluetooth. Le jeu reconnaît la manette, affiche ses propres boutons dans l'aide et se pilote entièrement sans souris : stick ou croix pour se déplacer dans les menus, A/✕ pour valider (ou changer une liste), B/○ pour revenir. Vibrations sur les chocs, les vibreurs et en glisse.
 
 **Volant** (Logitech, Thrustmaster, Fanatec…) : Accueil → RÉGLAGES / VOLANT. Calibrage en 4 étapes (repos, volant à droite, accélérateur, frein), direction linéaire sans zone morte, rotation en jeu réglable de 270° à 1080° (900° par défaut, comme une vraie voiture), pédales séparées, palettes = turbo.
 

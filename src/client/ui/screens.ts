@@ -8,6 +8,7 @@ import type { LapRecord } from '../../shared/net/protocol';
 import { TRACKS } from '../../shared/track/tracks';
 import type { RoomInfo } from '../../shared/net/protocol';
 import { thumbAtlasUrl } from '../render/isoCar';
+import { currentPadKind, padHelp, padName } from '../input/gamepad';
 
 const root = document.getElementById('screens')!;
 
@@ -70,11 +71,19 @@ export function botOptions(selected: number, max: number): string {
   return s;
 }
 
-export const KEYS_HELP = `<div class="keys">
-  PC : <b>↑</b>/<b>Z</b> gaz · <b>↓</b>/<b>S</b> frein · <b>←→</b>/<b>Q D</b> diriger · <b>ESPACE</b> turbo · <b>E</b> objet · <b>ÉCHAP</b> menu. Manette : gâchettes, stick, X turbo, Y objet.<br>
+/** Aide des commandes ; la ligne manette suit la manette branchée (Xbox ou PlayStation). */
+export function keysHelp(): string {
+  const kind = currentPadKind();
+  const pad = kind
+    ? `Manette ${padName(kind)} : ${padHelp(kind)}.`
+    : `Manette Xbox : ${padHelp('xbox')}. PlayStation : ${padHelp('ps')}.`;
+  return `<div class="keys">
+  PC : <b>↑</b>/<b>Z</b> gaz · <b>↓</b>/<b>S</b> frein · <b>←→</b>/<b>Q D</b> diriger · <b>ESPACE</b> turbo · <b>E</b> objet · <b>ÉCHAP</b> menu.<br>
+  ${pad}<br>
   Freiner à pleine vitesse fait déraper ; déraper et rouler dans l'aspiration remplit le turbo. Voiture abîmée ? Arrête-toi sur la bande jaune des STANDS.<br>
-  Mobile : ◀ ▶ à gauche ; GAZ, FREIN, TURBO et OBJET à droite. Tiens le téléphone à l'horizontale.
+  Mobile : volant ou ◀ ▶ à gauche ; GAZ, FREIN, TURBO et OBJET à droite. Tiens le téléphone à l'horizontale.
 </div>`;
+}
 
 export function homeScreen(name: string, joinCode: string, autoGas: boolean, muted: boolean): string {
   return `<div class="screen">
@@ -103,7 +112,7 @@ export function homeScreen(name: string, joinCode: string, autoGas: boolean, mut
       <label class="check"><input type="checkbox" data-a="autogas" ${autoGas ? 'checked' : ''}> Accélération automatique</label>
       <label class="check"><input type="checkbox" data-a="mute" ${muted ? 'checked' : ''}> Couper le son</label>
     </div>
-    ${KEYS_HELP}
+    ${keysHelp()}
   </div>`;
 }
 
@@ -253,7 +262,7 @@ export function pauseScreen(online: boolean): string {
     <div class="row"><button data-a="resume">REPRENDRE</button></div>
     ${online ? '' : '<div class="row"><button class="secondary" data-a="restart">RECOMMENCER</button></div>'}
     <div class="row"><button class="danger" data-a="quit">${online ? 'QUITTER LA SALLE' : 'QUITTER'}</button></div>
-    ${KEYS_HELP}
+    ${keysHelp()}
   </div>`;
 }
 

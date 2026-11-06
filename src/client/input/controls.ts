@@ -1,5 +1,6 @@
 import type { CarInput } from '../../shared/input';
 import { clamp } from '../../shared/math';
+import { isWheelPad } from './gamepad';
 
 /**
  * Commandes du joueur : clavier (touches par position physique, ZQSD/WASD et flèches),
@@ -40,10 +41,10 @@ export function pedal(v: number, rest: number): number {
   return clamp(Math.abs(v - rest) / (Math.abs(rest) > 0.5 ? 2 : 1), 0, 1);
 }
 
-/** Manette ou volant branché (le premier qui a des axes). */
+/** Volant branché de préférence, sinon la première manette qui a des axes. */
 export function firstPad(): Gamepad | null {
-  for (const p of navigator.getGamepads?.() ?? []) if (p && p.axes.length) return p;
-  return null;
+  const pads = [...(navigator.getGamepads?.() ?? [])].filter((p): p is Gamepad => !!p && p.axes.length > 0);
+  return pads.find(isWheelPad) ?? pads[0] ?? null;
 }
 
 export class Controls {
@@ -191,7 +192,7 @@ export class Controls {
       if (!pad) continue;
       const btn = (i: number) => pad.buttons[i]?.value ?? 0;
       const wheel = this.wheel;
-      if (wheel.enabled && pad.mapping !== 'standard') {
+      if (wheel.enabled && isWheelPad(pad)) {
         // Volant : braquage linéaire (sans zone morte ni filtrage), pédales séparées.
         const raw = (pad.axes[wheel.steerAxis] ?? 0) - wheel.steerCenter;
         const deg = raw * wheel.steerSign * (wheel.device / 2);
@@ -210,8 +211,11 @@ export class Controls {
         const u = (Math.abs(x) - 0.12) / 0.88;
         analog = Math.sign(x) * clamp(u * (0.55 + 0.45 * u), 0, 1);
       }
-      gas = Math.max(gas, btn(7), btn(0));
-      brake = Math.max(brake, btn(6), btn(1));
+      // Gâchettes analogiques (RT/R2 gaz, LT/L2 frein), avec une petite zone morte
+      // car certaines manettes ne reviennent pas tout à fait à zéro.
+      const trig = (i: number) => (btn(i) < 0.06 ? 0 : (btn(i) - 0.06) / 0.94);
+      gas = Math.max(gas, trig(7), btn(0));
+      brake = Math.max(brake, trig(6), btn(1));
       boost ||= btn(2) > 0.5 || btn(4) > 0.5;
       item ||= btn(3) > 0.5 || btn(5) > 0.5;
       left ||= btn(14) > 0.5;
