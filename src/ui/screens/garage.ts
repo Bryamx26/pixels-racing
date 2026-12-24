@@ -1,5 +1,5 @@
 /** Garage : la voiture en 3D, sa peinture et sa fiche, calculée depuis la physique. */
-import { TOP_SPEED_KMH, ZERO_TO_100_S } from '../../physics/tempete';
+import { CARS, type CarId } from '../../cars';
 import type { Studio } from '../../render/studio';
 import { $, $$, num } from '../dom';
 import type { Game, Screen } from '../game';
@@ -24,6 +24,7 @@ export function peaks(curve: [number, number][]): { hp: number; hpRpm: number; t
 }
 
 export function garageScreen(game: Game, studio: Studio): Screen {
+  const def = game.def;
   const spec = game.car.spec, curve = spec.engine.torqueCurve, k = peaks(curve);
   const lo = curve[0][0], hi = curve[curve.length - 1][0];
   const x = (r: number) => ((r - lo) / (hi - lo)) * 400;
@@ -45,14 +46,23 @@ export function garageScreen(game: Game, studio: Studio): Screen {
   $('rpmLo').textContent = num(lo);
   $('rpmHi').textContent = num(hi);
   $('factPower').textContent = num(k.hp);
-  $('factPowerNote').textContent = `à ${num(Math.round(k.hpRpm / 100) * 100)} tr/min, V8 biturbo`;
+  $('factPowerNote').textContent = `à ${num(Math.round(k.hpRpm / 100) * 100)} tr/min, ${def.engine}`;
   $('factPowerBar').style.width = `${Math.min(100, (k.hp / 700) * 100)}%`;
   $('factTorque').textContent = num(k.torque);
   $('factTorqueNote').textContent = `de ${num(k.from)} à ${num(k.to)} tr/min`;
   $('factTorqueBar').style.left = `${x(k.from) / 4}%`;
   $('factTorqueBar').style.width = `${(x(k.to) - x(k.from)) / 4}%`;
-  $('factTop').textContent = num(TOP_SPEED_KMH);
-  $('factAccel').textContent = `${num(ZERO_TO_100_S, 1)} s`;
+  $('factTop').textContent = num(def.topSpeed);
+  $('factAccel').textContent = `${num(def.zeroTo100, 1)} s`;
+  $('garageTitle').textContent = def.name;
+
+  // --- Véhicule : changer recharge la scène avec l'autre voiture ---
+  const slots = $$<HTMLButtonElement>('#cars button[data-car]');
+  for (const b of slots) {
+    b.ariaPressed = String(b.dataset.car === def.id);
+    b.onclick = () => game.change({ car: b.dataset.car as CarId });
+  }
+  void CARS;
   $('factMass').textContent = `${num(spec.mass)} kg`;
 
   // --- Peinture ---
@@ -70,6 +80,12 @@ export function garageScreen(game: Game, studio: Studio): Screen {
     return b;
   });
   const paint = () => {
+    if (!def.paintable) {
+      // Décoration de rallye fixe : les teintes unies ne s'appliquent pas.
+      $('paints').hidden = true;
+      $('paintName').textContent = 'décoration rallye';
+      return;
+    }
     PAINTS.forEach((p, i) => (dots[i].ariaPressed = String(p.color === game.settings.paint)));
     $('paintName').textContent = PAINTS.find((p) => p.color === game.settings.paint)?.name ?? 'personnalisée';
   };

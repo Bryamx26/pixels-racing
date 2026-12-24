@@ -1,3 +1,5 @@
+import type { CarId } from '../cars';
+import type { CircuitId } from '../track/circuit';
 import { mergeBindings, type Bindings } from '../input/bindings';
 import { DEFAULT_PEDALS, G29_DEFAULT, type PedalTuning, type WheelConfig } from '../input/controls';
 import { coarsePointer, TOUCH_DEFAULT, type TouchConfig } from '../input/touch';
@@ -30,6 +32,12 @@ export interface Settings {
   paint: string;
   /** Mode libre : ni chrono, ni record. */
   free: boolean;
+  /** Voiture choisie au garage. */
+  car: CarId;
+  /** Épreuve : circuit ou spéciale de rallye. */
+  event: CircuitId;
+  /** Le copilote lit ses notes à voix haute (spéciales de rallye). */
+  coDriverVoice: boolean;
 }
 
 /** Peintures du garage ; la première est celle d'origine. */
@@ -62,6 +70,9 @@ export function defaultSettings(): Settings {
     speedLimit: 130,
     paint: PAINTS[0].color,
     free: false,
+    car: 'tempete',
+    event: 'valdorage',
+    coDriverVoice: true,
   };
 }
 

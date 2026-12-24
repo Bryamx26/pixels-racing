@@ -184,3 +184,51 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
   );
   return mat;
 }
+
+/**
+ * Route de rallye en terre battue. Mêmes attributs que la chaussée : aRoad = (u, s, usure,
+ * demi-largeur), aLine = (trajectoire, passages). Deux ornières tassées et sombres suivent la
+ * trajectoire ; les graviers roulés s'accumulent au milieu et en bourrelet sur les bords.
+ */
+export function dirtRoadMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
+  patch(
+    mat,
+    tex,
+    'sol-terre',
+    ['attribute vec4 aRoad;\nattribute vec2 aLine;\nvarying vec4 vRoad;\nvarying vec2 vLine;', 'vRoad = aRoad;\nvLine = aLine;'],
+    /* glsl */ `
+      varying vec4 vRoad;
+      varying vec2 vLine;
+    `,
+    /* glsl */ `
+      {
+        float u = vRoad.x, s = vRoad.y, hw = vRoad.w;
+        vec4 m1 = texture2D(tMacro, vXZ / 71.0);
+        vec4 m2 = texture2D(tMacro, vXZ / 9.0 + 0.2);
+        vec4 m3 = texture2D(tMacro, vec2(u, s) / vec2(5.0, 37.0));
+        vec4 dirt = matter(3.0, 2.4, m2.r);
+        vec4 grav = matter(2.0, 1.1, m2.g);
+        vec3 nD = slope(3.0, 2.4), nG = slope(2.0, 1.1);
+        // Ornières : les deux traces de roues de part et d'autre de la trajectoire.
+        float dl = u - vLine.x + (m3.r - 0.5) * 0.6;
+        float ruts = exp(-pow((abs(dl) - 0.8) / 0.38, 2.0)) * (0.55 + 0.45 * vLine.y);
+        // Graviers : au milieu, entre les traces, et en bourrelet le long des bords.
+        float edge = smoothstep(hw - 1.4, hw - 0.1, abs(u) + (m2.a - 0.5) * 0.8);
+        float g = clamp(0.3 + 0.55 * edge + (m1.g - 0.5) * 0.6 + (m3.a - 0.5) * 0.4 - ruts * 0.75, 0.0, 1.0);
+        g = smoothstep(0.25, 0.75, g + (nG.z - nD.z) * 0.4);
+        vec3 col = mix(dirt.rgb * vec3(1.1, 1.0, 0.9), grav.rgb, g);
+        // Terre tassée des traces : plus sombre et plus lisse ; poussière claire ailleurs.
+        col *= 1.0 - ruts * 0.28;
+        col *= 0.88 + (m1.r - 0.5) * 0.3 + (m2.b - 0.5) * 0.12;
+        col = mix(col, col * vec3(1.18, 1.1, 0.98), smoothstep(0.55, 0.85, m1.a) * (1.0 - ruts));
+        vec3 n = mix(nD, nG, g);
+        float rough = mix(dirt.a, grav.a, g) * (1.0 - ruts * 0.1);
+        diffuseColor.rgb *= col * mix(0.68, 1.08, n.z);
+        gRough = clamp(rough, 0.55, 1.0);
+        gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts));
+      }
+    `,
+  );
+  return mat;
+}

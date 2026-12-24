@@ -85,10 +85,10 @@ export function treeSpots(c: Circuit, count: number): TreeSpot[] {
     const s = c.samples[c.nearest(x, z, -1)];
     const side = (x - s.x) * s.rx + (z - s.z) * s.rz;
     const d = Math.hypot(x - s.x, z - s.z);
-    const lim = c.def.halfWidth + KERB_W + (side < 0 ? s.runL : s.runR) + 7;
+    const lim = c.def.halfWidth + KERB_W + (side < 0 ? s.runL : s.runR) + (c.def.rally ? 2.5 : 7);
     if (d < lim) continue;
     // Tribune et stands, le long de la ligne droite de départ.
-    if (z > -45 && z < 45 && x > -330 && x < 200 && d < 46) continue;
+    if (!c.def.rally && z > -45 && z < 45 && x > -330 && x < 200 && d < 46) continue;
     const grove = Math.sin(x * 0.02) * Math.cos(z * 0.025);
     if (grove < -0.2 && rnd() < 0.75) continue;
     // Plus d'arbres près de la piste, là où on les voit.

@@ -9,7 +9,7 @@ import { WheelFfb } from './input/ffb';
 import { Controls, isWheelPad, pads } from './input/controls';
 import { TouchControls } from './input/touch';
 import { RPM } from './physics/math';
-import { TEMPETE } from './physics/tempete';
+import { carDef, type CarId } from './cars';
 import { SURFACES } from './physics/ground';
 import { NO_INPUT, Vehicle, type DriverInput, type VehicleState } from './physics/vehicle';
 import { CarView } from './render/carView';
@@ -17,7 +17,8 @@ import { LightShots } from './render/lightShots';
 import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
 import { Studio } from './render/studio';
 import { buildTrack } from './render/trackView';
-import { Circuit, VAL_DORAGE } from './track/circuit';
+import { Circuit, CIRCUITS, VAL_DORAGE, type CircuitId } from './track/circuit';
+import { CoDriver } from './ui/paceNotes';
 import { $ } from './ui/dom';
 import type { Game, Screen } from './ui/game';
 import { Hud } from './ui/hud';
@@ -32,28 +33,47 @@ import { formatTime, loadBest, loadSettings, saveBest, saveSettings, type Settin
 import { LapTimer } from './ui/telemetry';
 
 const settings: Settings = loadSettings();
-const circuit = new Circuit(VAL_DORAGE);
+const RETURN = 'pixels-racing.return';
+const def = carDef(settings.car);
+const CAR = def.spec;
+const stage = CIRCUITS[settings.event] ?? VAL_DORAGE;
+const circuit = new Circuit(stage);
+/** Les records restent par circuit ; avec la Rafale, ils sont à part. */
+const bestKey = def.id === 'tempete' ? stage.name : `${stage.name} · ${def.name}`;
 const scene = new GameScene($<HTMLCanvasElement>('view'), { quality: settings.quality, ambiance: settings.ambiance, resolution: settings.resolution / 100, cockpitFov: settings.fov });
 const track = buildTrack(circuit, Math.min(8, scene.renderer.capabilities.getMaxAnisotropy()));
 scene.scene.add(track.group);
-const car = new Vehicle(TEMPETE, circuit.ground);
-const view = new CarView(car);
+const car = new Vehicle(CAR, circuit.ground);
+const view = new CarView(car, def.id);
+scene.cams = def.cameras;
+scene.bumperX = def.bumperX;
 scene.scene.add(view.group);
 // Reflets pris au-dessus de la grille, sans la voiture ni l'herbe 3D.
 scene.dynamic.add(view.group).add(track.tufts.group);
 scene.probe.set(circuit.samples[0].x, circuit.samples[0].y + 2.2, circuit.samples[0].z);
 scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
-controls.carLockDeg = TEMPETE.steering.lockDeg;
+controls.carLockDeg = CAR.steering.lockDeg;
 const touch = new TouchControls($('touch'), settings.touch);
 controls.touch = touch;
 const ffb = new WheelFfb();
-ffb.range = TEMPETE.steering.lockDeg;
+ffb.range = CAR.steering.lockDeg;
 void ffb.resume();
 const sound = new Sound();
-const hud = new Hud(circuit, TEMPETE.engine.redline, TEMPETE.gearbox.gears.length);
+const hud = new Hud(circuit, CAR.engine.redline, CAR.gearbox.gears.length);
 const nav = new Nav();
 const shots = new LightShots(scene, car, view, circuit);
+
+// --- Copilote (spéciales de rallye) -------------------------------------------------------------
+let noteTimer = 0;
+const coDriver = stage.rally
+  ? new CoDriver(circuit, (text) => {
+      const el = $('paceNote');
+      el.textContent = text;
+      el.hidden = false;
+      noteTimer = 2.6;
+    })
+  : null;
 
 type State = 'menu' | 'drive' | 'pause';
 let state: State = 'menu';
@@ -71,7 +91,11 @@ function apply(): void {
   ffb.invert = settings.ffbInvert;
   scene.options.cockpitFov = settings.fov;
   sound.setVolume(settings.volume / 100);
-  view.sedan.materials.paint.color.set(settings.paint);
+  if (def.paintable) view.sedan.materials.paint.color.set(settings.paint);
+  if (coDriver) {
+    coDriver.voice = settings.coDriverVoice;
+    coDriver.volume = settings.volume / 100;
+  }
   saveSettings(settings);
   syncTouch();
 }
@@ -80,7 +104,7 @@ function apply(): void {
 const N = circuit.samples.length;
 const lap = new LapTimer(N);
 {
-  const saved = loadBest(VAL_DORAGE.name, N);
+  const saved = loadBest(bestKey, N);
   lap.best = saved.t;
   lap.bestLap = saved.lap;
   hud.setBest(saved.lap?.speed ?? null);
@@ -89,10 +113,10 @@ function timeLap(dt: number): void {
   const done = lap.update(dt, circuit.nearest(car.pos.x, car.pos.z, lap.idx), Math.abs(car.speed) * 3.6);
   if (!done) return;
   if (done.best) {
-    saveBest(VAL_DORAGE.name, lap.bestLap!);
+    saveBest(bestKey, lap.bestLap!);
     hud.setBest(lap.bestLap!.speed);
-    hud.toast(`Meilleur tour, ${formatTime(done.t)}`, 3);
-  } else hud.toast(formatTime(done.t), 2.5);
+    hud.toast(`${stage.rally ? 'Arrivée, meilleur temps' : 'Meilleur tour'}, ${formatTime(done.t)}`, 3);
+  } else hud.toast(stage.rally ? `Arrivée, ${formatTime(done.t)}` : formatTime(done.t), 2.5);
 }
 
 // --- Placement --------------------------------------------------------------------------------
@@ -102,20 +126,24 @@ function place(i: number, side: number): void {
   car.reset(p.x, p.z, heading(i));
 }
 function toGrid(): void {
-  place(N - 6, -2.6);
+  // Spéciale : départ arrêté au milieu de la piste, juste avant la ligne.
+  if (stage.rally) place(N - 4, 0);
+  else place(N - 6, -2.6);
+  coDriver?.reset(0);
   car.repair();
   hud.clearAlert();
   lap.reset();
 }
 /** Accueil : la voiture attend au bord de la piste, dans une ligne droite boisée. */
 function toShowcase(): void {
-  place(1090, 1.5);
+  place(stage.rally ? 120 : 1090, stage.rally ? 1.2 : 1.5);
   car.repair();
 }
 /** Remise en piste au plus près (touche R). */
 function respawn(): void {
   const i = circuit.nearest(car.pos.x, car.pos.z, lap.idx);
   place(i, 0);
+  coDriver?.reset(i);
   lap.invalid = true;
   hud.toast(lap.free ? 'Remise en piste' : 'Remise en piste, tour non compté');
 }
@@ -169,6 +197,8 @@ function pause(): void {
   nav.hold();
   nav.go('pause');
   hud.show(false);
+  coDriver?.silence();
+  $('paceNote').hidden = true;
   ffb.stop();
   sound.suspend();
   syncTouch();
@@ -207,6 +237,17 @@ const game: Game = {
   },
   paused: () => session !== null,
   detect,
+  def,
+  change(p: { car?: CarId; event?: CircuitId }) {
+    if ((p.car ?? settings.car) === settings.car && (p.event ?? settings.event) === settings.event) return;
+    if (p.car) settings.car = p.car;
+    if (p.event) settings.event = p.event;
+    saveSettings(settings);
+    // Voiture ou épreuve : la scène est reconstruite au chargement, on revient sur le même écran.
+    sessionStorage.setItem(RETURN, nav.screen === 'home' ? 'circuits' : nav.screen);
+    $('loading').hidden = false;
+    setTimeout(() => location.reload(), 30);
+  },
 };
 
 /** Cherche de quel côté pousse le moteur (volant lâché une seconde) et retient le réglage. */
@@ -376,7 +417,7 @@ function tick(): void {
     if (nav.screen === 'home') car.update(dt, PARKED);
     return;
   }
-  const { input, actions } = controls.read(dt, car.speed, TEMPETE.steering.maxAngle, TEMPETE.wheelbase, car.steerInput);
+  const { input, actions } = controls.read(dt, car.speed, CAR.steering.maxAngle, CAR.wheelbase, car.steerInput);
   lastInput = input;
   if (actions.pause) return pause();
   if (actions.camera) {
@@ -419,7 +460,7 @@ const cost = { hud: 0 };
 
 function driveFrame(dt: number): void {
   const e = car.engine;
-  ffb.setLeds((e.rpm - 5000) / (TEMPETE.engine.redline - 5000), e.rpm > TEMPETE.engine.redline - 100);
+  ffb.setLeds((e.rpm - 5000) / (CAR.engine.redline - 5000), e.rpm > CAR.engine.redline - 100);
   let slide = 0, rough = 0, kerb = false;
   for (const w of car.wheels) {
     slide += w.slideSpeed;
@@ -442,6 +483,8 @@ function driveFrame(dt: number): void {
     limiter: e.limiting,
   });
   impactPeak = 0;
+  if (coDriver && nearSample >= 0) coDriver.update(nearSample, car.speed);
+  if (noteTimer > 0 && (noteTimer -= dt) <= 0) $('paceNote').hidden = true;
   shown.throttle = lastInput.throttle;
   shown.brake = lastInput.brake;
   shown.clutch = lastInput.clutch;
@@ -498,6 +541,12 @@ function frame(now: number): void {
 
 apply();
 nav.go('home');
+{
+  // Retour sur l'écran d'où l'on a changé de voiture ou d'épreuve.
+  const back = sessionStorage.getItem(RETURN) as ScreenId | null;
+  sessionStorage.removeItem(RETURN);
+  if (back && back !== 'home' && back !== 'drive' && back !== 'pause') nav.go(back);
+}
 setInterval(tick, 4);
 requestAnimationFrame(frame);
 

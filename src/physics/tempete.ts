@@ -6,6 +6,7 @@
  */
 import { SPEC, VEHICLE_DATA } from '../vehicles/sportSedan/spec';
 import type { EngineSpec, GearboxSpec, DiffSpec } from './drivetrain';
+import type { CrashNode } from './softbody';
 import { SPORT_TYRE, SPORT_TYRE_REAR, type TyreParams } from './tyre';
 
 export interface WheelSpec {
@@ -76,6 +77,8 @@ export interface CarSpec {
   diffRear: DiffSpec;
   diffCenter: DiffSpec;
   aero: { cdA: number; liftFront: number; liftRear: number };
+  /** Nœuds de la carrosserie déformable (par défaut ceux de la berline). */
+  crash?: () => CrashNode[];
 }
 
 const p = VEHICLE_DATA.wheelPositions;

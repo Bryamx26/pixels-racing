@@ -7,6 +7,7 @@ import { conflicts, defaultBindings, keyLabel, mergeBindings } from '../src/inpu
 import { Controls, shapePedal } from '../src/input/controls';
 import { flatGround, Surface } from '../src/physics/ground';
 import { TEMPETE, TOP_SPEED_KMH, ZERO_TO_100_S } from '../src/physics/tempete';
+import { RAFALE, RAFALE_TOP_SPEED_KMH, RAFALE_ZERO_TO_100_S } from '../src/physics/rafale';
 import { DEFAULT_ASSISTS, NO_INPUT, Vehicle, type Assists } from '../src/physics/vehicle';
 import { Circuit, VAL_DORAGE } from '../src/track/circuit';
 import { hat } from '../src/ui/nav';
@@ -153,6 +154,17 @@ const script = (a: Partial<Assists> = {}) => {
     car.update(1 / 60, { ...NO_INPUT, throttle: 1 });
     if (!t100 && car.speed * 3.6 >= 100) t100 = (i + 1) / 60;
     top = Math.max(top, car.speed * 3.6);
+  }
+  {
+    const r = new Vehicle(RAFALE, flatGround(14000));
+    r.reset(-6900, 0, 0);
+    let r100 = 0, rTop = 0;
+    for (let i = 0; i < 60 * 60; i++) {
+      r.update(1 / 60, { ...NO_INPUT, throttle: 1 });
+      if (!r100 && r.speed * 3.6 >= 100) r100 = (i + 1) / 60;
+      rTop = Math.max(rTop, r.speed * 3.6);
+    }
+    check('Fiche de la Rafale R5', near(rTop, RAFALE_TOP_SPEED_KMH, 3) && near(r100, RAFALE_ZERO_TO_100_S, 0.15), `${rTop.toFixed(0)} km/h, ${r100.toFixed(2)} s`);
   }
   check('Vitesse maximale et 0-100 affichés', car.wheels.every((w) => w.surface === Surface.Asphalt) && near(top, TOP_SPEED_KMH, 3) && near(t100, ZERO_TO_100_S, 0.1), `${top.toFixed(0)} km/h, ${t100.toFixed(2)} s`);
 }

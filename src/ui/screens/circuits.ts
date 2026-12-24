@@ -38,7 +38,13 @@ export function circuitsScreen(game: Game): Screen {
   black.setAttribute('d', curvePath(ys, lo - 3, hi + 1));
 
   // --- Mode ---
-  const modes = $$<HTMLButtonElement>('#modes button');
+  const modes = $$<HTMLButtonElement>('#modes button[data-mode]');
+  // Épreuve : circuit ou spéciale de rallye (la spéciale se court en Rafale R5).
+  const events = $$<HTMLButtonElement>('#events button');
+  for (const b of events) {
+    b.ariaPressed = String(b.dataset.event === settings.event);
+    b.onclick = () => game.change(b.dataset.event === 'cretes' ? { event: 'cretes', car: 'rafale' } : { event: 'valdorage' });
+  }
   for (const b of modes)
     b.onclick = () => {
       settings.free = b.dataset.mode === 'free';
@@ -75,7 +81,7 @@ export function circuitsScreen(game: Game): Screen {
     for (const b of modes) b.ariaPressed = String((b.dataset.mode === 'free') === settings.free);
     LIGHTS.forEach(({ id }, i) => lights[i].setAttribute('aria-checked', String(id === settings.ambiance)));
     const light = LIGHTS.find((l) => l.id === settings.ambiance)!.name.toLowerCase();
-    $('driveRecap').textContent = `${settings.free ? 'Mode libre, sans chrono' : 'Contre-la-montre'}, ${light}`;
+    $('driveRecap').textContent = `${game.def.name}, ${settings.free ? 'mode libre, sans chrono' : 'contre-la-montre'}, ${light}`;
   };
 
   let wait = 0;

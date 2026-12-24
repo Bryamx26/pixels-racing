@@ -202,7 +202,7 @@ export class Vehicle {
     this.tyre = new Tyre(spec.tyre);
     this.tyreRear = new Tyre(spec.tyreRear);
     this.engine = new Engine(spec.engine);
-    this.nodes = sedanCrashNodes();
+    this.nodes = (spec.crash ?? sedanCrashNodes)();
     this.I = spec.inertia;
     this.invI = [1 / spec.inertia[0], 1 / spec.inertia[1], 1 / spec.inertia[2]];
     this.com = new V3(spec.centerOfMass.x, spec.centerOfMass.y, spec.centerOfMass.z);
@@ -634,7 +634,9 @@ export class Vehicle {
         const slipVel = w.omega * R - vx;
         w.kappa = clamp((w.kappa + (dt * slipVel) / tp.relaxLong) / (1 + (dt * absVx) / tp.relaxLong), -4, 4);
         w.alpha = clamp((w.alpha + (dt * vy) / tp.relaxLat) / (1 + (dt * absVx) / tp.relaxLat), -3, 3);
-        tyre.forces(w.load, w.kappa, w.alpha, sf.grip, this.tmp, sf.peakScale);
+        // Pneus terre : ils mordent dans les sols meubles (jamais plus que sur l'asphalte).
+        const grip = sf.grip < 0.9 && tp.loose ? Math.min(0.95, sf.grip * tp.loose) : sf.grip;
+        tyre.forces(w.load, w.kappa, w.alpha, grip, this.tmp, sf.peakScale);
         let fx = this.tmp.fx, fy = this.tmp.fy;
         // Amortissement à très basse vitesse (évite que la voiture tremble à l'arrêt).
         const low = clamp(1 - absVx / 2.5, 0, 1);

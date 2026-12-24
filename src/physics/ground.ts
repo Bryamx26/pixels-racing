@@ -11,6 +11,8 @@ export const enum Surface {
   Grass = 2,
   Gravel = 3,
   Concrete = 4,
+  /** Piste de rallye en terre battue, graviers roulés en surface. */
+  Dirt = 5,
 }
 
 export interface SurfaceInfo {
@@ -33,6 +35,7 @@ export const SURFACES: SurfaceInfo[] = [
   { name: 'herbe', grip: 0.55, rolling: 0.06, rough: 0.35, drag: 0.004, peakScale: 1.7 },
   { name: 'graviers', grip: 0.5, rolling: 0.12, rough: 0.6, drag: 0.02, peakScale: 2.1 },
   { name: 'béton', grip: 0.95, rolling: 0.012, rough: 0, drag: 0, peakScale: 1 },
+  { name: 'terre', grip: 0.66, rolling: 0.03, rough: 0.28, drag: 0.002, peakScale: 1.7 },
 ];
 
 export interface GroundHit {
