@@ -8,7 +8,7 @@ Jeu de course et de **rallye en 3D**, **multijoueur en ligne** dans le navigateu
 - **RALLYE** (accueil) : trois spéciales chronométrées en un seul passage, seul contre ton fantôme, temps envoyé au classement en ligne. **Spéciale de la Pinède** (terre, forêt), **Col des Neiges** (neige, lacets qui montent vers le col) et **La Corniche** (asphalte, falaise au-dessus de la mer). Une spéciale du jour change chaque jour. Le revêtement compte : la terre (×0,84) et la neige (×0,72) accrochent moins que l'asphalte.
 
 - Vue isométrique : voitures en voxels inspirées de vrais modèles (muscle car à prise d'air et pare-chocs chromés, sportive, citadine, berline, SUV, monster truck), vitres bleutées, phares, couleurs reprises des anciens designs. Elles sont dessinées un peu plus petites (la hitbox reste à 1/4 de la chaussée) avec une caméra légèrement reculée. Circuits entourés d'une ville en blocs et d'arbres, pont surélevé sur pilotis. Un décor qui cache ta voiture devient transparent.
-- 20 voitures en 5 familles : **Équilibrée**, **Vitesse** (pointe haute, moins d'adhérence), **Agile** (accélère et tourne mieux), **Lourde** (pousse les autres, encaisse mieux les chocs) et **Drift** (Kaido, Touge, Ronin, Sakura : propulsions à ailes et ailes élargies qui tiennent la glisse à l'accélérateur).
+- 21 voitures en 5 familles (dont **Tempête**, grande berline sportive bleue au modèle 3D réaliste à l'échelle 1:1, voir plus bas) : **Équilibrée**, **Vitesse** (pointe haute, moins d'adhérence), **Agile** (accélère et tourne mieux), **Lourde** (pousse les autres, encaisse mieux les chocs) et **Drift** (Kaido, Touge, Ronin, Sakura : propulsions à ailes et ailes élargies qui tiennent la glisse à l'accélérateur).
 - **Mode drift** (accueil → MODE DRIFT) : un coup de frein pour lancer la glisse, puis gaz et contre-braquage. Les points montent avec la vitesse et l'angle, le multiplicateur grimpe tant que la glisse s'enchaîne (×5 max), un mur fait perdre le combo. Record par circuit.
 - **Monde ouvert** (accueil → MONDE OUVERT), façon Forza Horizon : une carte de 20 000 × 20 000 avec Pixel City (rues en damier, tours, parc central), l'aérodrome (piste d'envol, hangars, avions, tour de contrôle), les docks et leur arène de drift (cônes, conteneurs), le Grand Parc (lac, pont, chemins de terre), la route de montagne en lacets des collines, la campagne, le village de Port-Joli et la plage, reliés par un périphérique et deux autoroutes. Seul ou **en ligne en balade libre** (jusqu'à 16 joueurs par monde, on entre et on sort quand on veut).
   - 14 défis lancés en franchissant une arche : zones de drift (violet), arène de drift chronométrée, radars et zones de vitesse (bleu), sprints à points de passage (orange). Résultat en étoiles, record gardé, exploit annoncé aux autres joueurs en ligne.
@@ -69,3 +69,22 @@ Docker : `docker compose up -d --build` (le classement est gardé dans le volume
 - `tools/sprites/extract.py` : découpe la planche `voitures-sheet.png` en atlas (`pip install pillow numpy`).
 
 Ajouter un circuit : une entrée dans `src/shared/track/tracks.ts` (boucle de points de contrôle ; `theme` forest/snow/coast/city choisit le décor 3D, `surface` terre/neige l'adhérence ; une spéciale de rallye est un circuit avec le thème forest, snow ou coast). `npm test` vérifie que la piste ne se chevauche pas, que les virages sont assez larges et que 8 bots bouclent la course ; il teste aussi le turbo, les objets et les dégâts.
+
+## Berline réaliste (Tempête) et garage 3D
+
+La voiture n° 20 utilise un modèle modulaire en mètres dans `src/client/render3d/vehicles/sportSedan/` :
+`spec.ts` (dimensions 4,97 × 1,90 × 1,49 m, empattement 2,98 m, données physiques, points de caméra),
+`shape.ts` (surface relevée sur les cinq vues de l'image de référence et outils pour y poser les pièces), `body.ts` (coque percée, vitres, joints, passages de roues), `front.ts`, `rear.ts`,
+`wheels.ts` (dix branches en Y), `interior.ts`, `details.ts`, `materials.ts` (PBR) et `lights.ts`.
+
+```ts
+import { createSportSedan } from './render3d/vehicles/sportSedan';
+const car = createSportSedan({ color: 0x075be8, metallic: true, quality: 'high' });
+scene.add(car.group);
+car.setHeadlights(true); car.setBrakeLights(true); car.setTurnSignal('left'); car.setReverseLights(false);
+car.update(dt, vitesseEnMs); // roues et clignotants
+```
+
+Le garage (`/garage.html`, caméra orbitale) montre la voiture sous tous les angles avec les boutons des feux.
+
+![Garage](docs/apercu-garage-berline.png)

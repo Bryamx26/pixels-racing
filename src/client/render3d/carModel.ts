@@ -1,5 +1,12 @@
 import * as THREE from 'three';
+import { CAR_LENGTH } from '../../shared/constants';
 import { CARS } from '../../shared/cars/roster';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createSportSedan, SPEC } from './vehicles/sportSedan';
+
+const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+/** La berline réaliste est dessinée à la même taille que les autres voitures. */
+const CAR_SCALE_SEDAN = 0.96;
 
 /**
  * Voitures 3D « low poly » façon rallye : caisse et habitacle à facettes (ombrage plat),
@@ -89,6 +96,53 @@ function loft(ni: number, nj: number, at: (i: number, j: number) => { p: [number
   return g;
 }
 
+/** Berline sportive détaillée (voiture n° 20, « Tempête »), d'après l'image envoyée par bryam. */
+export const GT_SEDAN_ID = 20;
+
+/** Échelle mètres → unités du jeu de la berline (elle mesure 4,97 m pour une voiture de 50). */
+const SEDAN_SCALE = (CAR_LENGTH * CAR_SCALE_SEDAN) / SPEC.length;
+
+/**
+ * Berline réaliste (modèle modulaire de render3d/vehicles/sportSedan, en mètres) placée dans un
+ * rig du jeu : la caisse suspendue penche, les roues tournent et braquent, les feux stop et de
+ * recul s'allument. Nom et détails volontairement génériques : aucune marque ni logo.
+ */
+function sportSedanRig(carId: number, ghost: boolean): CarRig {
+  const def = CARS[carId];
+  const car = createSportSedan({ color: def?.color ?? 0x075be8, metallic: true, quality: touch ? 'medium' : 'high', lodDistances: [180, 600] });
+  car.group.scale.setScalar(SEDAN_SCALE);
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  body.add(car.group);
+  const materials: THREE.Material[] = [];
+  if (ghost) {
+    const ghostMat = new THREE.MeshBasicMaterial({ color: '#9fd8ff', transparent: true, opacity: 0.32, depthWrite: false });
+    car.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = ghostMat;
+      m.castShadow = false;
+    });
+    materials.push(ghostMat);
+  }
+  car.setHeadlights(false);
+  return {
+    root,
+    body,
+    wheels: [],
+    wheelR: SPEC.wheelRadius * SEDAN_SCALE,
+    brake: new THREE.MeshBasicMaterial(),
+    materials,
+    drive(dt, vf, steer, braking) {
+      car.setSteer(-steer);
+      car.update(dt, vf / SEDAN_SCALE);
+      car.setBrakeLights(braking);
+      car.setReverseLights(vf < -8);
+    },
+  };
+}
+
 export interface CarRig {
   root: THREE.Group;
   /** Caisse (penche et tangue). */
@@ -100,6 +154,11 @@ export interface CarRig {
   brake: THREE.MeshBasicMaterial;
   /** Matériaux à rendre transparents pour le fantôme. */
   materials: THREE.Material[];
+  /**
+   * Animation propre au modèle (roues, braquage, feux) : remplace l'animation générique des
+   * roues. vf : vitesse avant (unités du jeu / s), steer : braquage (rad, positif = gauche).
+   */
+  drive?: (dt: number, vf: number, steer: number, braking: boolean) => void;
 }
 
 const cache = new Map<number, CarRig>();
@@ -251,6 +310,7 @@ function build(carId: number): CarRig {
   for (const wx of wheelX) {
     for (const side of [-1, 1]) {
       const steer = new THREE.Group();
+      steer.name = 'steer';
       steer.position.set(wx, side * wheelY, s.wheelR);
       const spin = new THREE.Group();
       spin.add(new THREE.Mesh(tyre, tyreMat));
@@ -273,7 +333,7 @@ function rigFrom(src: CarRig, ghost: boolean): CarRig {
   const root = src.root.clone(true);
   const body = root.children[0] as THREE.Group;
   const model = body.children[0];
-  const steers = model.children.filter((c) => (c as THREE.Group).isGroup) as THREE.Group[];
+  const steers = model.children.filter((c) => c.name === 'steer') as THREE.Group[];
   const wheels = steers.map((steer, k) => ({ steer, spin: steer.children[0], front: src.wheels[k].front }));
   const brake = src.brake.clone();
   const materials: THREE.Material[] = [];
@@ -293,6 +353,7 @@ function rigFrom(src: CarRig, ghost: boolean): CarRig {
 
 /** Nouvelle voiture prête à poser dans la scène (ou fantôme transparent). */
 export function makeCar(carId: number, ghost = false): CarRig {
+  if (carId === GT_SEDAN_ID) return sportSedanRig(carId, ghost);
   let src = cache.get(carId);
   if (!src) cache.set(carId, (src = build(carId)));
   return rigFrom(src, ghost);
@@ -322,6 +383,10 @@ export function thumbAtlas3dUrl(): string {
   gl.setClearColor(0x000000, 0);
   gl.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(gl);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.6;
+  pmrem.dispose();
   scene.add(new THREE.HemisphereLight('#e6efff', '#5a5040', 1.4));
   const sun = new THREE.DirectionalLight('#fff2dc', 2.4);
   sun.position.set(60, 120, 80);
@@ -336,6 +401,7 @@ export function thumbAtlas3dUrl(): string {
   for (let id = 0; id < CARS.length; id++) {
     const rig = makeCar(id);
     rig.root.rotation.y = 0.35;
+    if (rig.drive) rig.drive(0, 0, 0.3, false);
     for (const w of rig.wheels) if (w.front) w.steer.rotation.z = -0.3;
     scene.add(rig.root);
     gl.render(scene, cam);

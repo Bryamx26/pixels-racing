@@ -7,6 +7,7 @@ import { nearestSample, wrapIdx, type Track } from '../../shared/track/track';
 import { fxPrefs } from '../render/speedFx';
 import { CAR_SCALE_3D, makeCar, type CarRig } from './carModel';
 import { buildTrackScene, type TrackScene } from './trackScene';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 
 /** Quantité de détails : réduite sur mobile (ombres plus petites, moins de pixels). */
 const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
@@ -197,6 +198,11 @@ export class Renderer3D {
     this.sun.shadow.bias = -0.0008;
     this.sun.shadow.normalBias = 0.6;
     this.scene.add(this.sun, this.sun.target, this.hemi);
+    // Reflets des matériaux PBR (berline réaliste) ; le décor low poly n'en utilise pas.
+    const pmrem = new THREE.PMREMGenerator(this.gl);
+    this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.scene.environmentIntensity = 0.55;
+    pmrem.dispose();
     const ico = new THREE.IcosahedronGeometry(1, 0);
     this.puffs = new ParticlePool(touch ? 380 : 700, ico, new THREE.MeshLambertMaterial({ flatShading: true, transparent: true, opacity: 0.42, depthWrite: false }));
     this.sparks = new ParticlePool(300, new THREE.OctahedronGeometry(1, 0), new THREE.MeshBasicMaterial({ transparent: true, opacity: 0.95 }));
@@ -407,11 +413,13 @@ export class Renderer3D {
     body.position.y = v.bob;
     // Roues : rotation et braquage.
     const steer = Math.max(-0.55, Math.min(0.55, Math.atan((30 * (r.w ?? 0)) / Math.max(40, Math.abs(vf)))));
+    const braking = acc < -150 || !!r.drift;
+    if (v.rig.drive) v.rig.drive(dt, vf, steer, braking);
     for (const w of v.rig.wheels) {
       w.spin.rotation.y += (vf * dt) / (v.rig.wheelR * CAR_SCALE_3D);
       if (w.front) w.steer.rotation.z = -steer;
     }
-    v.rig.brake.color.set(acc < -150 || r.drift ? '#ff2a2a' : '#7a0d12');
+    v.rig.brake.color.set(braking ? '#ff2a2a' : '#7a0d12');
     v.shield.visible = r.shield > 0 && (r.shield > 90 || Math.floor(r.shield / 6) % 2 === 1);
     if (v.label) {
       v.label.position.set(r.x, h + 34, r.y);
