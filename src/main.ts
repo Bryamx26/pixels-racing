@@ -5,6 +5,7 @@
 import { Sound } from './audio/sound';
 import { WheelFfb } from './input/ffb';
 import { Controls, isWheelPad, pads } from './input/controls';
+import { TouchControls, type TouchShow, type TouchSteer } from './input/touch';
 import { RPM } from './physics/math';
 import { TEMPETE } from './physics/tempete';
 import { SURFACES } from './physics/ground';
@@ -36,6 +37,8 @@ scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
 controls.wheel = settings.wheel;
 controls.carLockDeg = TEMPETE.steering.lockDeg;
+const touch = new TouchControls($('touch'), settings.touch);
+controls.touch = touch;
 const ffb = new WheelFfb();
 ffb.range = TEMPETE.steering.lockDeg;
 ffb.signal.tuning = settings.ffb;
@@ -132,11 +135,30 @@ function showScreen(id: string | null): void {
 }
 function startDriving(): void {
   sound.unlock();
+  if (touch.wanted && innerHeight > innerWidth && !document.fullscreenElement) {
+    // En portrait : le verrouillage à l'horizontale est asynchrone, on attend qu'il ait agi.
+    void enterMobile().then(() => {
+      if (innerHeight <= innerWidth) return launch();
+      $('rotate').hidden = false;
+      const turned = () => {
+        if (innerHeight > innerWidth) return;
+        removeEventListener('resize', turned);
+        launch();
+      };
+      addEventListener('resize', turned);
+    });
+    return;
+  }
+  void enterMobile();
+  launch();
+}
+function launch(): void {
   if (state === 'menu') toGrid();
   state = 'drive';
   showScreen(null);
   hud.show(true);
   hud.camera(CAMERA_NAMES[scene.mode]);
+  syncTouch();
 }
 function pause(): void {
   if (state !== 'drive') return;
@@ -144,6 +166,7 @@ function pause(): void {
   showScreen('pause');
   ffb.stop();
   sound.suspend();
+  syncTouch();
 }
 let askedFfb = false;
 $('play').onclick = async () => {
@@ -165,6 +188,7 @@ $('quit').onclick = () => {
   hud.show(false);
   showScreen('menu');
   sound.suspend();
+  syncTouch();
 };
 document.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) =>
   b.addEventListener('click', () => {
@@ -174,6 +198,48 @@ document.querySelectorAll<HTMLButtonElement>('[data-open]').forEach((b) =>
   }),
 );
 document.querySelectorAll<HTMLButtonElement>('[data-close]').forEach((b) => b.addEventListener('click', () => showScreen(returnTo)));
+
+// --- Écran tactile --------------------------------------------------------------------------------
+/** Affiche ou cache les commandes à l'écran selon l'appareil, l'état du jeu et les réglages. */
+function syncTouch(): void {
+  const on = touch.wanted;
+  const portrait = on && innerHeight > innerWidth;
+  document.body.classList.toggle('touch', on);
+  if (!portrait) $('rotate').hidden = true;
+  if (portrait && state === 'drive') return pause();
+  const live = on && state === 'drive';
+  if (!live && !$('touch').hidden) touch.release();
+  $('touch').hidden = !live;
+  const a = settings.assists;
+  $('tSteer').hidden = settings.touch.steer !== 'wheel';
+  $('tArrows').hidden = settings.touch.steer !== 'arrows';
+  $('tGears').hidden = a.gearbox === 'auto';
+  $('tClutch').hidden = a.gearbox !== 'manual' || a.autoClutch;
+}
+/** Plein écran à l'horizontale et écran maintenu allumé (là où le navigateur le permet). */
+async function enterMobile(): Promise<void> {
+  if (!touch.wanted) return;
+  if (settings.touch.steer === 'tilt') void checkTilt();
+  try {
+    if (!document.fullscreenElement) await document.documentElement.requestFullscreen?.({ navigationUI: 'hide' });
+    await (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape');
+  } catch {
+    /* iPhone : pas de plein écran, le jeu marche dans la page */
+  }
+  try {
+    await navigator.wakeLock?.request('screen');
+  } catch {
+    /* économie d'énergie : tant pis */
+  }
+}
+async function checkTilt(): Promise<void> {
+  const ok = await touch.enableTilt();
+  $('touchNote').textContent = ok ? 'Tiens le téléphone comme un volant : à plat de gauche à droite = tout droit.' : "Ce téléphone ne donne pas accès à l'inclinaison : choisis le volant ou les flèches.";
+}
+for (const e of ['resize', 'pointerdown', 'keydown', 'gamepadconnected']) addEventListener(e, () => syncTouch());
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) pause();
+});
 
 // --- Réglages -------------------------------------------------------------------------------------
 function syncSettings(): void {
@@ -192,6 +258,9 @@ function syncSettings(): void {
   set('wheel', settings.wheel.enabled);
   set('device', settings.wheel.device);
   for (const [k, v] of Object.entries(settings.ffb)) set(`ff-${k}`, Math.round(v * 100));
+  set('touchShow', settings.touch.show);
+  set('touchSteer', settings.touch.steer);
+  set('touchLock', settings.touch.lock);
   set('ffbInvert', settings.ffbInvert);
   set('fov', settings.fov);
   set('resolution', settings.resolution);
@@ -212,6 +281,7 @@ function outputs(): void {
   };
   o('device', `${settings.wheel.device}°`);
   for (const [k, v] of Object.entries(settings.ffb)) o(`ff-${k}`, `${Math.round(v * 100)} %`);
+  o('touchLock', settings.touch.steer === 'tilt' ? `${Math.round(settings.touch.lock / 4)}° d'inclinaison` : `${settings.touch.lock}°`);
   o('fov', `${settings.fov}°`);
   o('resolution', `${settings.resolution} %`);
   o('volume', `${settings.volume} %`);
@@ -239,6 +309,17 @@ document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-s]').forE
         break;
       case 'device':
         settings.wheel.device = Number(v);
+        break;
+      case 'touchShow':
+        settings.touch.show = v as TouchShow;
+        break;
+      case 'touchSteer':
+        settings.touch.steer = v as TouchSteer;
+        $('touchNote').textContent = '';
+        if (v === 'tilt') void checkTilt();
+        break;
+      case 'touchLock':
+        settings.touch.lock = Number(v);
         break;
       case 'ffbInvert':
         settings.ffbInvert = !!v;
@@ -270,6 +351,7 @@ document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-s]').forE
     car.assists = settings.assists;
     saveSettings(settings);
     outputs();
+    syncTouch();
   }),
 );
 document.querySelector('[data-a=calib]')!.addEventListener('click', () =>
@@ -325,7 +407,9 @@ function deviceHint(): void {
     ? `Volant détecté : ${w.id.replace(/\(.*?\)/g, '').trim()}`
     : p
       ? `Manette détectée : ${p.id.replace(/\(.*?\)/g, '').trim()}`
-      : 'Branche ton volant (G29) ou une manette, ou joue au clavier.';
+      : touch.wanted
+        ? 'Volant et pédales tactiles prêts. Joue à l’horizontale.'
+        : 'Branche ton volant (G29) ou une manette, ou joue au clavier.';
   wheelNotice();
 }
 addEventListener('gamepadconnected', deviceHint);
@@ -389,6 +473,7 @@ function tick(): void {
   }
 }
 setInterval(tick, 4);
+syncTouch();
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
@@ -426,6 +511,7 @@ function frame(now: number): void {
       { n: Math.max(1, lap.n), cur: lap.running ? lap.t : 0, last: lap.last, best: lap.best, delta: lap.delta() },
       { throttle: lastInput.throttle, brake: lastInput.brake, clutch: lastInput.clutch, steer: car.steerInput, ffb: ffb.force, clip: ffb.signal.clipping },
     );
+    $('tStart').hidden = e.running;
     view.update(dt, { headlights });
     scene.updateCamera(car, dt);
   } else if (state === 'menu') {
@@ -452,4 +538,4 @@ function frame(now: number): void {
 requestAnimationFrame(frame);
 
 // Accès de débogage depuis la console du navigateur (et pour les captures automatiques).
-(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, track };
+(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, track, touch };

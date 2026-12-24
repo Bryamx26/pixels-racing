@@ -5,6 +5,7 @@
  * sur la VRAIE chaîne du jeu (physique → FfbSignal → moteur → angle → physique) avec le retard
  * d'une liaison USB. Lâcher les mains veut donc dire ici la même chose que sur le vrai volant.
  */
+import { shape, tiltSteer, unshape } from '../src/input/touch';
 import { FfbSignal, softClip } from '../src/input/ffbSignal';
 import { flatGround, Surface } from '../src/physics/ground';
 import { circuitRelief } from '../src/physics/relief';
@@ -209,6 +210,13 @@ let hiNm = 0;
   const a = go(30), b = go(144);
   const d = Math.hypot(a.x - b.x, a.z - b.z);
   check("Indépendant de la fréquence d'image", d < 0.2, `écart de ${(d * 100).toFixed(1)} cm après 6 s entre 30 et 144 images/s`);
+}
+// Téléphone : direction par inclinaison, dans les deux sens de tenue à l'horizontale.
+{
+  // Tenu droit (écran vertical), incliné de 20° vers la droite ; puis à plat ; puis l'autre sens.
+  const r = [tiltSteer(20, -70, 90, 35), tiltSteer(0, -60, 90, 35), tiltSteer(-20, 70, 270, 35), tiltSteer(-20, -70, 90, 35)];
+  check("Inclinaison du téléphone", r[0] > 0.4 && r[1] === 0 && r[2] > 0.4 && r[3] < -0.4, r.map(f2).join(' / '));
+  check('Courbe du volant tactile', Math.abs(unshape(shape(-0.37)) + 0.37) < 1e-9 && shape(1) === 1, 'aller-retour exact, butée à 1');
 }
 console.log(failed ? `\n${failed} test(s) de direction en échec` : '\nTous les tests de direction passent');
 process.exit(failed ? 1 : 0);

@@ -77,6 +77,13 @@ a du relief ; herbe, terre et graviers mélangés dans le shader ; ciel physique
 reflets tirés de la vraie scène ; ombres, occlusion ambiante, halo. Quatre niveaux de qualité,
 trois lumières (après-midi, coucher de soleil, tombée de la nuit) et résolution adaptative.
 
+## Téléphone et tablette
+
+Les commandes tactiles apparaissent toutes seules : volant à tourner au doigt (ou flèches, ou
+inclinaison du téléphone, dans **Réglages → Écran tactile**), pédales progressives, frein à main,
+rapports et embrayage selon la boîte choisie. Le volant lâché est ramené par les pneus, pas par un
+ressort. Le jeu se joue à l'horizontale et démarre en qualité basse.
+
 ## Commandes clavier (AZERTY, mêmes positions en QWERTY)
 
 Z/S gaz/frein · Q/D direction · Espace frein à main · Maj gauche embrayage · E/A rapports ·

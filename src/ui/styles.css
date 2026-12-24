@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #f2f4f8; font: 15px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; user-select: none; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0d12; color: #f2f4f8; font: 15px/1.35 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif; user-select: none; overscroll-behavior: none; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
 [hidden] { display: none !important; }
 
@@ -78,3 +78,44 @@ output { color: #8fb3ff; font-weight: 700; }
 #ffbBar { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: #ffb02e; }
 .wheelinfo.clip #ffbBar { background: #ff3d3d; }
 #notice { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: 640px; background: #1d2433f2; border: 1px solid #ffb02e; border-radius: 10px; padding: 10px 16px; font-size: 14px; text-align: center; }
+
+/* --- Commandes tactiles --- */
+#touch { position: fixed; inset: 0; z-index: 6; pointer-events: none; touch-action: none; -webkit-user-select: none; -webkit-touch-callout: none; --pad: 14px; }
+#touch > * { position: absolute; }
+#touch button, .tpedal, #tSteer { pointer-events: auto; touch-action: none; }
+#touch button { background: #10141fb0; border: 1px solid #ffffff30; text-align: center; padding: 0 12px; min-height: 40px; font-size: 11px; letter-spacing: 0.5px; }
+#touch button.on { background: #2f7bff; border-color: #8fb3ff; }
+#tSteer { left: calc(var(--pad) + env(safe-area-inset-left)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); width: min(52vh, 34vw, 260px); aspect-ratio: 1; }
+#tWheel { width: 100%; height: 100%; display: block; will-change: transform; }
+#tArrows { left: calc(var(--pad) + env(safe-area-inset-left)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); display: flex; gap: 12px; }
+#touch #tArrows button { width: min(24vh, 15vw, 110px); height: min(30vh, 130px); font-size: 26px; }
+#tPedals { right: calc(var(--pad) + env(safe-area-inset-right)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); display: flex; gap: 10px; align-items: flex-end; }
+.tpedal { position: relative; width: min(22vh, 12vw, 96px); height: min(44vh, 210px); background: #10141fb0; border: 1px solid #ffffff30; border-radius: 12px; overflow: hidden; display: flex; align-items: flex-end; justify-content: center; }
+#tBrake { height: min(36vh, 170px); }
+.tpedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: #3ee06dcc; }
+#tBrake .fill { background: #ff4b4bcc; }
+.tpedal span { position: relative; font-size: 12px; font-weight: 800; padding-bottom: 8px; text-shadow: 0 1px 3px #000; pointer-events: none; }
+#touch #tClutch { height: min(28vh, 130px); padding: 0 8px; }
+#tSide { right: calc(var(--pad) + env(safe-area-inset-right)); bottom: calc(var(--pad) + env(safe-area-inset-bottom) + min(44vh, 210px) + 10px); display: flex; gap: 8px; }
+#tGears { display: flex; gap: 8px; }
+#touch #tGears button { width: 48px; font-size: 22px; padding: 0; }
+#tTop { top: calc(10px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 6px; }
+#touch #tTop button { padding: 0 10px; }
+#rotate { position: fixed; inset: 0; z-index: 30; background: #0b0d12f5; display: grid; place-content: center; text-align: center; gap: 6px; font-size: 22px; }
+#rotate span { font-size: 15px; color: #aab3c5; }
+/* Tableau de bord compact, au centre entre le volant et les pédales. */
+body.touch .inputs, body.touch .damage, body.touch .dash .small, body.touch .leds { display: none; }
+body.touch .dash { right: auto; left: 50%; transform: translateX(-50%); bottom: calc(8px + env(safe-area-inset-bottom)); width: min(190px, 24vw); padding: 7px 10px; }
+body.touch .gear, body.touch .speed b { font-size: 34px; }
+body.touch .gear { width: 34px; }
+body.touch .flags { gap: 3px; margin-top: 3px; }
+body.touch .flags span { font-size: 9px; padding: 1px 4px; }
+body.touch .lap { top: 8px; left: calc(8px + env(safe-area-inset-left)); min-width: 0; padding: 6px 9px; }
+body.touch .lap .k { width: 62px; font-size: 9px; letter-spacing: 0; }
+body.touch .lap b { font-size: 12px; }
+body.touch #map { top: 8px; right: calc(8px + env(safe-area-inset-right)); width: 110px; height: 70px; }
+body.touch .camname { top: 58px; }
+body.touch .toast { font-size: 18px; }
+@media (max-height: 480px) { .panel { padding: 14px 20px; gap: 7px; } h1 { font-size: 30px; } .sub { margin-bottom: 4px; } button { padding: 8px 14px; } button.big { padding: 10px; font-size: 15px; } }
+body.touch #settings section:nth-child(3), body.touch #help section:nth-child(3) { order: -1; }
+@media (max-width: 640px) { body.touch #map { display: none; } body.touch .lap .k { width: 54px; } #tTop { left: auto; right: calc(8px + env(safe-area-inset-right)); transform: none; } #touch #tTop button { padding: 0 8px; font-size: 10px; } }
