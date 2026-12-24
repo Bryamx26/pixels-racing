@@ -8,6 +8,10 @@ import { curvePath, level, sectorTimes, SPEED_HI, SPEED_LO } from '../telemetry'
 export function pauseScreen(game: Game, restart: () => void, leave: () => void): Screen {
   $$('#pause .list > *').forEach((e, i) => e.style.setProperty('--n', String(i)));
   $('resume').onclick = () => game.resume();
+  $('repair').onclick = () => {
+    game.repair();
+    screen.show!();
+  };
   $('restart').onclick = restart;
   $('quit').onclick = leave;
   const paint = silhouette($<SVGSVGElement>('pShape'));
@@ -15,7 +19,7 @@ export function pauseScreen(game: Game, restart: () => void, leave: () => void):
   const N = game.circuit.samples.length;
   $$<SVGSVGElement>('#pauseBand svg')[0].setAttribute('viewBox', `0 0 ${N} 100`);
 
-  return {
+  const screen: Screen = {
     show() {
       const { lap, car } = game, a = car.assists;
       $('pauseLap').hidden = $('pauseBand').hidden = lap.free;
@@ -56,4 +60,5 @@ export function pauseScreen(game: Game, restart: () => void, leave: () => void):
       $('pTcs').textContent = a.tcs ? 'Antipatinage' : 'Sans antipatinage';
     },
   };
+  return screen;
 }

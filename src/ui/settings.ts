@@ -79,6 +79,20 @@ export function defaultSettings(): Settings {
   };
 }
 
+/**
+ * Volant enregistré avant l'arrivée de la réparation : le frein à main n'avait pas de bouton.
+ * On lui donne ✕ et la réparation □, sauf si le joueur a déjà mis autre chose sur ces boutons.
+ */
+function upgradeWheel(d: WheelConfig, saved?: Partial<WheelConfig>): WheelConfig {
+  const w = { ...d, ...saved };
+  if (!saved || saved.repairButton !== undefined) return w;
+  const used = (b: number) => (Object.keys(w) as (keyof WheelConfig)[]).some((k) => k.endsWith('Button') && w[k] === b) || w.gearButtons.includes(b);
+  if (w.handbrakeButton < 0 && !used(d.handbrakeButton)) w.handbrakeButton = d.handbrakeButton;
+  w.repairButton = -1;
+  if (!used(d.repairButton)) w.repairButton = d.repairButton;
+  return w;
+}
+
 /** Complète des réglages enregistrés (même anciens) avec les valeurs d'origine. */
 export function mergeSettings(raw: string | null, d: Settings): Settings {
   try {
@@ -87,7 +101,7 @@ export function mergeSettings(raw: string | null, d: Settings): Settings {
       ...d,
       ...s,
       assists: { ...d.assists, ...s.assists },
-      wheel: { ...d.wheel, ...s.wheel },
+      wheel: upgradeWheel(d.wheel, s.wheel),
       ffb: { ...d.ffb, ...s.ffb },
       touch: { ...d.touch, ...s.touch },
       pedals: { ...d.pedals, ...s.pedals },

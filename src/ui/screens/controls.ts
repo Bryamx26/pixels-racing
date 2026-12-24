@@ -5,14 +5,14 @@ import { calibrate } from '../calibrate';
 import { $, liveDash, liveTurn, num } from '../dom';
 import type { Game, Screen } from '../game';
 
-type WheelButton = 'shiftUpButton' | 'shiftDownButton' | 'handbrakeButton' | 'cameraButton' | 'resetButton' | 'starterButton' | 'pauseButton';
+type WheelButton = 'shiftUpButton' | 'shiftDownButton' | 'handbrakeButton' | 'cameraButton' | 'resetButton' | 'starterButton' | 'repairButton' | 'pauseButton';
 const WHEEL: [WheelButton, string][] = [
   ['shiftUpButton', 'Rapport\u00a0+'], ['shiftDownButton', 'Rapport\u00a0−'], ['handbrakeButton', 'Frein à main'], ['cameraButton', 'Caméra'],
-  ['resetButton', 'Remise en piste'], ['starterButton', 'Démarreur'], ['pauseButton', 'Pause'],
+  ['resetButton', 'Remise en piste'], ['starterButton', 'Démarreur'], ['repairButton', 'Réparer'], ['pauseButton', 'Pause'],
 ];
 const PAD: [PadAction, string][] = [
   ['throttle', 'Accélérer'], ['brake', 'Freiner'], ['handbrake', 'Frein à main'], ['clutch', 'Embrayage'], ['shiftUp', 'Rapport\u00a0+'],
-  ['shiftDown', 'Rapport\u00a0−'], ['camera', 'Caméra'], ['reset', 'Remise en piste'], ['pause', 'Pause'],
+  ['shiftDown', 'Rapport\u00a0−'], ['camera', 'Caméra'], ['reset', 'Remise en piste'], ['repair', 'Réparer'], ['pause', 'Pause'],
 ];
 const TABS = ['Volant', 'Clavier', 'Manette', 'Tactile'] as const;
 /** Place des rapports sur la grille du levier. */

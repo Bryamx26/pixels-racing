@@ -257,6 +257,14 @@ const game: Game = {
   resume() {
     if (session) begin(recall);
   },
+  repair() {
+    car.repair();
+    hud.clearAlert();
+    hud.toast('Voiture réparée');
+    // En pause : la reprise repart de la voiture réparée, et l'image figée est redessinée.
+    if (session) session.car = car.save();
+    stale = true;
+  },
   paused: () => session !== null,
   detect,
   testMotor: () => ffb.test(readWheel),
@@ -467,11 +475,7 @@ function tick(): void {
     hud.camera(CAMERA_NAMES[scene.mode]);
   }
   if (actions.reset) respawn();
-  if (actions.repair) {
-    car.repair();
-    hud.clearAlert();
-    hud.toast('Voiture réparée');
-  }
+  if (actions.repair) game.repair();
   if (actions.hud) hud.toggleMin();
   if (actions.lights) headlights = !headlights;
   scene.look = actions.look;
@@ -534,7 +538,7 @@ function driveFrame(dt: number): void {
   options.cockpit = scene.mode === 'cockpit';
   options.speedLimit = settings.speedLimit;
   options.starterKey = starterName();
-  options.repairKey = keyLabel(settings.bindings.keys.repair[0]);
+  options.repairKey = controls.usingWheel && settings.wheel.repairButton >= 0 ? wheelLabel(settings.wheel.repairButton) : keyLabel(settings.bindings.keys.repair[0]);
   const t0 = performance.now();
   hud.update(dt, car, lap, shown, options);
   forces.update(dt, car, ffb, controls.usingWheel, rate.hz);

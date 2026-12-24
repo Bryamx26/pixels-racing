@@ -140,6 +140,17 @@ const script = (a: Partial<Assists> = {}) => {
   const s = mergeSettings(old, defaultSettings());
   check('Anciens réglages conservés', s.assists.gearbox === 'manual' && s.assists.drive === 'RWD' && s.wheel.device === 540 && s.wheel.handbrakeButton === 7 && s.volume === 35, 'boîte, transmission, volant, volume');
   check('Nouveaux réglages neutres', s.assists.autoCenter === 0 && s.assists.steerAssist === 0.5 && s.sensitivity === 1 && s.pedals.brakeGamma === 1 && s.pedals.brakeDead === 0 && s.bindings.keys.throttle[0] === 'KeyW', 'retour 0 %, assistance 50 %, sensibilité 100 %');
+  {
+    // Volant enregistré avant la réparation : ✕ frein à main, □ réparer, sauf bouton déjà pris.
+    const old = (w: object) => mergeSettings(JSON.stringify({ wheel: { device: 900, handbrakeButton: -1, cameraButton: 3, ...w } }), defaultSettings()).wheel;
+    const a = old({}), taken = old({ cameraButton: 1 }), mine = mergeSettings(JSON.stringify({ wheel: { handbrakeButton: -1, repairButton: -1 } }), defaultSettings()).wheel;
+    const fresh = defaultSettings().wheel, uses = Object.entries(fresh).filter(([k, v]) => k.endsWith('Button') && (v as number) >= 0).map(([, v]) => v as number);
+    check(
+      'Frein à main et réparation au volant',
+      a.handbrakeButton === 0 && a.repairButton === 1 && taken.repairButton === -1 && mine.handbrakeButton === -1 && mine.repairButton === -1 && new Set(uses).size === uses.length && !uses.some((b) => fresh.gearButtons.includes(b)) && conflicts(defaultBindings().pad, 'repair').length === 0,
+      '✕ et □ par défaut, sans doublon, choix du joueur gardé',
+    );
+  }
   check('Réglages illisibles', mergeSettings('{oups', defaultSettings()).volume === 80 && mergeSettings('null', defaultSettings()).volume === 80, "valeurs d'origine");
   const b = mergeBindings({ keys: { ...defaultBindings().keys, camera: ['KeyL'] } });
   check('Touches en double signalées', conflicts(b.keys, 'camera').join() === 'lights' && conflicts(defaultBindings().keys, 'camera').length === 0 && keyLabel('KeyW') === 'Z' && keyLabel('Space') === 'Espace', 'caméra et phares');
