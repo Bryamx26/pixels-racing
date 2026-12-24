@@ -170,8 +170,8 @@ export function settingsScreen(v: SettingsView): string {
     <h3>CONDUITE</h3>
     <div class="row settings-sim">
       <label class="field">Physique<select data-a="sim">
-        <option value="0" ${v.sim ? '' : 'selected'}>Arcade (turbo, dérapages faciles)</option>
-        <option value="1" ${v.sim ? 'selected' : ''}>Simulation (vraie voiture)</option>
+        <option value="0" ${v.sim ? '' : 'selected'}>Arcade</option>
+        <option value="1" ${v.sim ? 'selected' : ''}>Simulation</option>
       </select></label>
       <label class="field">Boîte de vitesses<select data-a="gearbox">
         ${['Automatique', 'Séquentielle (palettes)', 'Manuelle en H + embrayage'].map((n, i) => `<option value="${i}" ${i === v.gearbox ? 'selected' : ''}>${n}</option>`).join('')}

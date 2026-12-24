@@ -355,7 +355,7 @@ test('simulation : levier en H, le rapport ne passe qu\'embrayage enfoncé, et o
   step({ gear: 1, clutch: 0 }, 5);
   assert(b.sim!.gear === 0 && b.sim!.grind > 0, `1re passée sans embrayage (rapport ${b.sim!.gear})`);
   step({ gear: 1, clutch: 1 }, 10);
-  assert(b.sim!.gear === 1, 'la 1re ne passe pas embrayage enfoncé');
+  assert((b.sim!.gear as number) === 1, 'la 1re ne passe pas embrayage enfoncé');
   step({ gear: 1, clutch: 0 }, 30);
   assert(b.sim!.stall > 0, 'le moteur aurait dû caler');
   // Redémarrage embrayage enfoncé, puis départ en douceur avec un filet de gaz.
