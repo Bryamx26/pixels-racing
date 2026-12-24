@@ -75,9 +75,9 @@ const script = (a: Partial<Assists> = {}) => {
   const car = script();
   for (let i = 0; i < 60; i++) car.update(1 / 60, { ...NO_INPUT, brake: 0.4, hands: 'free' });
   const now = [car.pos.x, car.pos.z, car.vel.length(), car.steerInput, car.steerTorque, car.engine.rpm];
-  // Valeurs relevées après la correction de la résistance au roulement (piste à relief, 2026-12-24) ;
+  // Valeurs relevées après la correction de la résistance au roulement (piste à relief, 2026-12-24), après fusion du retour de force ;
   // auparavant, la roue libre l'annulait. Les réglages de l'interface ne doivent rien y changer.
-  const ref = [-260.2200535138563, 5.663071573270254, 17.04891153581928, 0.0035253803645292716, -0.1535630440056302, 2514.429878625436];
+  const ref = [-260.22020783433277, 5.6637754788974535, 17.04880692444562, 0.003140950112845764, -0.17001003429740894, 2514.5683240580966];
   check('Conduite inchangée avec les réglages d\'origine', now.every((v, i) => near(v, ref[i], 1e-9)), `${now[0].toFixed(3)} m, ${(now[2] * 3.6).toFixed(2)} km/h, volant ${(now[3] * 450).toFixed(3)}°`);
 }
 // 3. Retour automatique et assistance : agissent seulement si on les règle.
