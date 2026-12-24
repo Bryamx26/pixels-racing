@@ -4,7 +4,9 @@
  * « Gauche 3 long, puis droite épingle ». Échelle des rallyes : 6 = presque à fond,
  * 1 = très lent, épingle = demi-tour.
  */
+import { SURFACES } from '../physics/ground';
 import type { Circuit } from '../track/circuit';
+import type { FeatureKind } from '../track/trackData';
 
 export interface Corner {
   /** Échantillons de début et de fin du virage. */
@@ -64,10 +66,32 @@ export function corners(c: Circuit): Corner[] {
     }
     k = j;
   }
+  // Reliefs et changements de matière annoncés comme des virages : « Saut », « Attention, glace ».
+  out.push(...hazards(c));
+  out.sort((a, b) => ((a.start - i0 + N) % N) - ((b.start - i0 + N) % N));
   for (let n = 0; n < out.length; n++) {
     const a = out[n], b = out[(n + 1) % out.length];
     const gap = (((b.start - a.end + N) % N) * c.length) / N;
     if (gap < 35 && out.length > 1) a.into = b;
+  }
+  return out;
+}
+
+const FEATURE_CALL: Record<FeatureKind, string> = { jump: 'saut', crest: 'crête', compression: 'compression', bump: 'bosse', dip: 'creux', waves: 'ondulations' };
+
+/** Notes des reliefs (bosses, sauts) et des passages sur une matière plus glissante. */
+function hazards(c: Circuit): Corner[] {
+  const S = c.samples, N = S.length, out: Corner[] = [];
+  const at = (s: number) => Math.round((((s % c.length) + c.length) % c.length) / (c.length / N)) % N;
+  const note = (start: number, call: string): Corner => ({ start, end: start, right: false, radius: Infinity, length: 0, call, into: null });
+  for (const f of c.data.features ?? []) {
+    const s = c.posS(f.at) - (f.kind === 'jump' || f.kind === 'crest' ? 0.4 * f.length : f.length / 2);
+    out.push(note(at(s), FEATURE_CALL[f.kind]));
+  }
+  for (let i = 0; i < N; i++) {
+    const a = SURFACES[S[(i - 1 + N) % N].road], b = SURFACES[S[i].road];
+    if (a === b || (b.lateral ?? b.grip) > (a.lateral ?? a.grip) - 0.05) continue;
+    out.push(note(i, `attention, ${b.name}`));
   }
   return out;
 }

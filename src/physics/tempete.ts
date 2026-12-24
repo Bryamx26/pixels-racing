@@ -152,5 +152,5 @@ export const TEMPETE: CarSpec = {
 };
 
 /** Mesures sur asphalte plat, affichées au garage et vérifiées par les tests (tests/interface.ts). */
-export const TOP_SPEED_KMH = 334;
-export const ZERO_TO_100_S = 3.9;
+export const TOP_SPEED_KMH = 329;
+export const ZERO_TO_100_S = 4.0;

@@ -2,6 +2,7 @@
 import { LIGHTS } from '../../render/lightShots';
 import type { Ambiance } from '../../render/scene';
 import { $, $$, num } from '../dom';
+import type { CircuitId } from '../../track/circuit';
 import type { Game, Screen } from '../game';
 import { formatTime } from '../settings';
 import { curvePath, SECTORS, SPEED_HI, SPEED_LO, trackMap } from '../telemetry';
@@ -10,6 +11,7 @@ export function circuitsScreen(game: Game): Screen {
   const { circuit, settings, lap, shots } = game;
   const S = circuit.samples, N = S.length;
   $('circuitName').textContent = circuit.def.name;
+  $('circuitName').classList.toggle('long', circuit.def.name.length > 20);
   $('cLength').textContent = `${num(circuit.length / 1000, 2)} km`;
   const ys = S.map((s) => s.y), lo = Math.min(...ys), hi = Math.max(...ys);
   $('cClimb').textContent = `${Math.round(hi - lo)} m`;
@@ -39,11 +41,15 @@ export function circuitsScreen(game: Game): Screen {
 
   // --- Mode ---
   const modes = $$<HTMLButtonElement>('#modes button[data-mode]');
-  // Épreuve : circuit ou spéciale de rallye (la spéciale se court en Rafale R5).
+  // Épreuve : circuit ou spéciales de rallye.
   const events = $$<HTMLButtonElement>('#events button');
   for (const b of events) {
     b.ariaPressed = String(b.dataset.event === settings.event);
-    b.onclick = () => game.change(b.dataset.event === 'cretes' ? { event: 'cretes', car: 'rafale' } : { event: 'valdorage' });
+    // Les spéciales (Crêtes, Trois Vallées) se courent en Rafale R5.
+    b.onclick = () => {
+      const event = b.dataset.event as CircuitId;
+      game.change(event === 'valdorage' ? { event } : { event, car: 'rafale' });
+    };
   }
   for (const b of modes)
     b.onclick = () => {
