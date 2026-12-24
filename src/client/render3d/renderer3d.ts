@@ -155,6 +155,8 @@ export class Renderer3D {
   private track: Track | null = null;
   private trackId = '';
   private cars = new Map<string, CarView>();
+  /** Caméra : 0 poursuite, 1 capot, 2 pare-chocs (vues « simulation »). */
+  camMode = 0;
   private ghostRig: CarRig | null = null;
   private ghostCar = -1;
   /** Fantôme du contre-la-montre (meilleur tour). */
@@ -412,7 +414,10 @@ export class Renderer3D {
     v.bob = lerp(v.bob, (Math.random() - 0.5) * rough * Math.min(1, speed / 200) * 1.6, 0.5);
     body.position.y = v.bob;
     // Roues : rotation et braquage.
-    const steer = Math.max(-0.55, Math.min(0.55, Math.atan((30 * (r.w ?? 0)) / Math.max(40, Math.abs(vf)))));
+    // Simulation : vrai angle des roues ; arcade : déduit de la rotation de la voiture.
+    const steer = r.sim
+      ? Math.max(-0.95, Math.min(0.95, r.sim.delta))
+      : Math.max(-0.55, Math.min(0.55, Math.atan((30 * (r.w ?? 0)) / Math.max(40, Math.abs(vf)))));
     const braking = acc < -150 || !!r.drift;
     if (v.rig.drive) v.rig.drive(dt, vf, steer, braking);
     for (const w of v.rig.wheels) {
@@ -527,6 +532,50 @@ export class Renderer3D {
     void dt;
   }
 
+  /**
+   * Vues embarquées : sur le capot ou au ras du pare-chocs. La caméra est fixée à la voiture
+   * (elle suit le nez, pas la trajectoire) et bouge avec la caisse : tangage, roulis, secousses.
+   */
+  private bonnetCamera(focus: Racer, dt: number): void {
+    const hts = this.world!.heights;
+    const v = this.cars.get(focus.id);
+    const cos = Math.cos(focus.a), sin = Math.sin(focus.a);
+    const hood = this.camMode === 1;
+    const fwd = hood ? 9 : 27;
+    const up = hood ? 12.5 : 5.2;
+    const fh = hts.roadAt(focus.x, focus.y, focus.idx);
+    const bob = (v?.bob ?? 0) * (hood ? 0.6 : 1);
+    let cx = focus.x + cos * fwd, cy = focus.y + sin * fwd, ch = fh + up + bob;
+    if (this.shake > 0) {
+      cx += (Math.random() - 0.5) * this.shake * 0.4;
+      cy += (Math.random() - 0.5) * this.shake * 0.4;
+      ch += (Math.random() - 0.5) * this.shake * 0.5;
+      this.shake = Math.max(0, this.shake - dt * 30);
+    }
+    const ahead = 120;
+    const ax = focus.x + cos * (fwd + ahead), ay = focus.y + sin * (fwd + ahead);
+    const ah = hts.roadAt(ax, ay, focus.idx + 15);
+    // Tangage au freinage / à l'accélération, roulis en virage.
+    const pitch = (v?.pitch ?? 0) * 1.4, roll = (v?.roll ?? 0) * 0.8;
+    this.camera.position.set(cx, ch, cy);
+    this.camera.up.set(-sin * roll, 1, cos * roll).normalize();
+    this.camera.lookAt(ax, Math.max(ah, fh) + up * 0.75 - Math.tan(pitch) * ahead, ay);
+    this.camera.up.set(0, 1, 0);
+    const speed = Math.hypot(focus.vx, focus.vy);
+    const fov = (hood ? 64 : 68) + (fxPrefs.on ? Math.min(1, speed / 600) * 6 : 0);
+    const c = this.cam;
+    c.fov = lerp(c.fov, fov, 1 - Math.exp(-dt * 3));
+    if (Math.abs(this.camera.fov - c.fov) > 0.01) {
+      this.camera.fov = c.fov;
+      this.camera.updateProjectionMatrix();
+    }
+    // La caméra de poursuite repartira derrière la voiture.
+    c.init = false;
+    const sx = focus.x + cos * 160, sy = focus.y + sin * 160;
+    this.sun.position.set(sx - 500, fh + 900, sy - 380);
+    this.sun.target.position.set(sx, fh, sy);
+  }
+
   /** Angle de la caméra « télé » des menus (tourne lentement autour du peloton). */
   private orbit = 0;
 
@@ -552,6 +601,10 @@ export class Renderer3D {
       }
       this.sun.position.set(c.x - 500, fh + 900, c.y - 380);
       this.sun.target.position.set(c.x, fh, c.y);
+      return;
+    }
+    if (this.camMode > 0) {
+      this.bonnetCamera(focus, dt);
       return;
     }
     const speed = Math.hypot(focus.vx, focus.vy);

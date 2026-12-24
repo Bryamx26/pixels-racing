@@ -508,6 +508,10 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 .gauge .rpm { color: #5ee87a; }
 .gauge .rpm i { font-style: normal; color: rgba(255, 255, 255, 0.15); }
 .gauge .rpm.red { color: #ff4d4d; animation: blink 0.2s steps(2) infinite; }
+.gauge .rpm.limit { color: #ff4d4d; }
+.gauge .rpmnum { display: block; font-size: 0.8em; letter-spacing: 0; opacity: 0.75; margin-top: 2px; }
+.settings-sim select { min-width: 12em; }
+.ffb-status { font-size: 0.85em; opacity: 0.85; margin: 4px 0; }
 .hint { color: var(--muted); font-size: 11px; margin: 4px 0 8px; }
 .wheel-live { background: var(--panel-2); padding: 8px; font-size: 11px; line-height: 1.6; min-height: 40px; }
 .pbar { display: flex; gap: 8px; align-items: center; font-size: 9px; }

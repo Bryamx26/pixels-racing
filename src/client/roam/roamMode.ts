@@ -441,7 +441,7 @@ export class RoamMode {
 
   private hud(me: RoamCar | undefined, now: number): void {
     if (me) {
-      this.els.speed.innerHTML = `${Math.round(Math.hypot(me.vx, me.vy) * KMH)} <small>KM/H</small><div class="gauge">${this.deps.feel.gauge()}</div>`;
+      this.els.speed.innerHTML = `${Math.round(Math.hypot(me.vx, me.vy) * (me.sim ? 0.36 : KMH))} <small>KM/H</small><div class="gauge">${this.deps.feel.gauge()}</div>`;
       const lvl = me.boostTicks > 0 ? me.boostTicks / CAR.boostTicksFull : me.boost;
       (this.els.boost.firstElementChild as HTMLElement).style.width = `${Math.min(1, lvl) * 100}%`;
       this.els.boost.classList.toggle('ready', me.boost >= CAR.boostMin && me.boostTicks <= 0);

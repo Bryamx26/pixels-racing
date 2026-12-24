@@ -9,7 +9,7 @@ export type ClientMsg =
   | { t: 'create'; trackId: string; laps: number }
   | { t: 'join'; code: string }
   | { t: 'leave' }
-  | { t: 'config'; trackId?: string; laps?: number; bots?: number; items?: boolean; custom?: { name: string; points: [number, number][] } }
+  | { t: 'config'; trackId?: string; laps?: number; bots?: number; items?: boolean; sim?: boolean; custom?: { name: string; points: [number, number][] } }
   | { t: 'car'; carId: number }
   | { t: 'start' }
   | { t: 'input'; inputs: PackedInput[] }
@@ -34,6 +34,8 @@ export interface RoomInfo {
   bots: number;
   /** Boîtes d'objets activées. */
   items: boolean;
+  /** Conduite simulation. */
+  sim?: boolean;
   /** Circuit personnalisé de l'hôte (si trackId le désigne). */
   custom: TrackDef | null;
   phase: 'lobby' | 'race';

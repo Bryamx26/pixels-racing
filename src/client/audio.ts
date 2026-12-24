@@ -129,6 +129,31 @@ export class Sound {
     this.beep(90, 0.06, 'square', 0.05);
   }
 
+  /** Boîte qui craque : rapport passé sans débrayer. */
+  grind(): void {
+    if (!this.ctx || this.muted) return;
+    const c = this.ctx, t = c.currentTime;
+    const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+    o.type = 'square';
+    o.frequency.setValueAtTime(95, t);
+    o.frequency.linearRampToValueAtTime(70, t + 0.25);
+    f.type = 'bandpass';
+    f.frequency.value = 900;
+    f.Q.value = 0.7;
+    g.gain.setValueAtTime(0.07, t);
+    g.gain.exponentialRampToValueAtTime(0.001, t + 0.3);
+    // Grésillement : modulation rapide de l'amplitude.
+    const lfo = c.createOscillator(), lg = c.createGain();
+    lfo.frequency.value = 55;
+    lg.gain.value = 0.05;
+    lfo.connect(lg).connect(g.gain);
+    o.connect(f).connect(g).connect(c.destination);
+    o.start(t);
+    lfo.start(t);
+    o.stop(t + 0.32);
+    lfo.stop(t + 0.32);
+  }
+
   private whoosh(): void {
     if (!this.ctx || this.muted) return;
     const c = this.ctx, t = c.currentTime;

@@ -97,6 +97,8 @@ export class Hud {
       this.els.time.innerHTML = `${formatTime(t)}<br><span class="best">MT ${best}</span>`;
       // Jauges : turbo (bleu, clignote quand utilisable), dégâts, objet en réserve.
       const boostLevel = me.boostTicks > 0 ? me.boostTicks / CAR.boostTicksFull : me.boost;
+      // Pas de turbo en simulation.
+      this.els.boost.hidden = !!me.sim;
       (this.els.boost.firstElementChild as HTMLElement).style.width = `${Math.min(1, boostLevel) * 100}%`;
       this.els.boost.classList.toggle('ready', me.boost >= CAR.boostMin && me.boostTicks <= 0);
       this.els.boost.classList.toggle('on', me.boostTicks > 0);
@@ -108,7 +110,8 @@ export class Hud {
       this.els.extra.textContent = this.extra;
       this.touchReady('boost', me.boost >= CAR.boostMin && me.boostTicks <= 0);
       this.touchReady('item', !!me.item);
-      const kmh = Math.round(Math.hypot(me.vx, me.vy) * 0.5);
+      // Simulation : vraie vitesse (10 unités = 1 m) ; arcade : échelle d'origine du compteur.
+      const kmh = Math.round(Math.hypot(me.vx, me.vy) * (me.sim ? 0.36 : 0.5));
       this.els.speed.innerHTML = `${kmh} <small>KM/H</small><div class="gauge">${this.gaugeHtml}</div>`;
       // Mauvais sens : la vitesse va contre le sens de la piste.
       const dot = me.vx * track.txs[me.idx] + me.vy * track.tys[me.idx];

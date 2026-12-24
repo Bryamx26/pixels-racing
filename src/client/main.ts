@@ -11,9 +11,11 @@ import { DriftScore, type DriftEvent } from '../shared/race/driftScore';
 import { LocalRace } from './game/localRace';
 import { OnlineRace } from './game/onlineRace';
 import type { RaceView } from './game/raceView';
-import { GamepadUi } from './input/gamepad';
+import { GamepadUi, isWheelPad } from './input/gamepad';
 import { Controls, DEFAULT_WHEEL, firstPad, isTouchDevice, pedal, type WheelConfig } from './input/controls';
 import { CarFeel } from './feel';
+import { WheelFfb } from './input/ffb';
+import { simSpecOf } from '../shared/cars/sim';
 import { fxPrefs } from './render/speedFx';
 import { lateralOffset } from '../shared/track/track';
 import { KERB_WIDTH, ROAD_WIDTH } from '../shared/constants';
@@ -63,7 +65,19 @@ const prefs = {
   touchLock: Number(store.get('touchlock', '135')) || 135,
   /** Vue des courses : 3D (caméra derrière la voiture) ou isométrique. */
   view3d: store.get('view', '3d') === '3d',
+  /** Conduite simulation (pneus, moteur, boîte réels) ou arcade. */
+  sim: store.get('sim', '0') === '1',
+  /** Boîte : 0 automatique, 1 séquentielle, 2 levier en H + embrayage. */
+  gearbox: Number(store.get('gearbox', '0')) || 0,
+  abs: store.get('abs', '1') === '1',
+  tcs: store.get('tcs', '1') === '1',
+  /** Caméra 3D : 0 poursuite, 1 capot, 2 pare-chocs. */
+  camera: Number(store.get('camera', '0')) || 0,
+  ffbStrength: Number(store.get('ffb', '70')),
+  ffbInvert: store.get('ffbinv', '0') === '1',
 };
+/** Clé des records locaux et du fantôme : la simulation a ses propres chronos. */
+const modeKey = (trackId: string) => (prefs.sim ? trackId + '~sim' : trackId);
 
 // ---------- Circuit perso (éditeur) ----------
 let customDef: TrackDef | null = null;
@@ -129,7 +143,39 @@ const saveWheel = () => store.set('wheel', JSON.stringify(controls.wheel));
 const hud = new Hud(hudEl);
 const sound = new Sound();
 sound.muted = prefs.muted;
-const feel = new CarFeel(sound, () => prefs.vibrate);
+const syncSim = () => {
+  controls.sim = { on: prefs.sim, gearbox: prefs.gearbox, abs: prefs.abs, tcs: prefs.tcs };
+};
+syncSim();
+// Retour de force (volants Logitech, WebHID) : repris automatiquement s'il a déjà été autorisé.
+const ffb = new WheelFfb();
+ffb.strength = prefs.ffbStrength / 100;
+ffb.invert = prefs.ffbInvert;
+/** Rotation du volant : celle de la voiture pilotée en simulation ; la butée physique suit. */
+function applyWheelLock(carId = prefs.carId): void {
+  controls.carLockDeg = simSpecOf(carId).lock;
+  if (ffb.connected) {
+    const deg = controls.steerRotation();
+    ffb.setRange(deg);
+    controls.hardwareRange = deg;
+  } else controls.hardwareRange = null;
+}
+ffb.onChange = () => {
+  applyWheelLock();
+  const el = document.getElementById('ffb-status');
+  if (el) el.innerHTML = ffbStatus();
+};
+void ffb.resume();
+const ffbStatus = () =>
+  !WheelFfb.supported
+    ? 'Retour de force : utilise Chrome ou Edge sur ordinateur (WebHID).'
+    : ffb.connected
+      ? `Retour de force actif : <b>${ui.esc(ffb.name)}</b>`
+      : 'Retour de force non connecté.';
+const feel = new CarFeel(sound, () => prefs.vibrate, {
+  ffb,
+  read: () => ({ deg: controls.wheelDeg, vel: controls.wheelVel, rotation: controls.steerRotation(), active: controls.wheelActive }),
+});
 const padUi = new GamepadUi();
 padUi.onConnect = (_kind, name) => toast(`Manette ${name} connectée`.replace('  ', ' '), true);
 
@@ -220,6 +266,8 @@ function showHome(): void {
     create: () => {
       goFullscreen();
       online().send({ t: 'create', trackId: isOfficialTrack(prefs.trackId) ? prefs.trackId : TRACKS[0].id, laps: prefs.laps });
+      // La salle reprend la conduite choisie par l'hôte (modifiable dans le salon).
+      if (prefs.sim) online().send({ t: 'config', sim: true });
     },
     join: () => {
       const code = (document.getElementById('code') as HTMLInputElement).value.trim().toUpperCase();
@@ -260,7 +308,7 @@ function pickCar(el: HTMLElement): void {
 
 function showSolo(mode: ui.SoloMode): void {
   const trial = mode !== 'race';
-  const tBest = Ghost.bestTicks(prefs.trackId);
+  const tBest = Ghost.bestTicks(modeKey(prefs.trackId));
   const best = mode === 'drift' ? driftBest(prefs.trackId).toLocaleString('fr-FR') : tBest ? formatTime(tBest) : '--';
   ui.show(ui.soloScreen(prefs.carId, prefs.trackId, prefs.laps, prefs.bots, prefs.items, customDef, mode, best), {
     car: pickCar,
@@ -292,7 +340,7 @@ function showRally(): void {
   if (!ui.RALLY_STAGES.some((t) => t.id === rallyStage)) rallyStage = ui.stageOfTheDay().id;
   const bests: Record<string, string> = {};
   for (const t of ui.RALLY_STAGES) {
-    const b = Ghost.bestTicks(t.id);
+    const b = Ghost.bestTicks(modeKey(t.id));
     if (b) bests[t.id] = formatTime(b);
   }
   ui.show(ui.rallyScreen(prefs.carId, rallyStage, bests), {
@@ -314,75 +362,153 @@ function showRally(): void {
 let settingsTimer = 0;
 function showSettings(): void {
   const w = controls.wheel;
-  ui.show(ui.settingsScreen({ wheel: w.enabled, rotation: w.rotation, device: w.device, vibrate: prefs.vibrate, fx: prefs.fx, autoGas: prefs.autoGas, touchWheel: prefs.touchWheel, touchLock: prefs.touchLock, view3d: prefs.view3d, has3d: !!renderer3d }), {
-    view3d: (el) => setView3d((el as HTMLInputElement).checked),
-    wheel: (el) => {
-      w.enabled = (el as HTMLInputElement).checked;
-      saveWheel();
+  ui.show(
+    ui.settingsScreen({
+      wheel: w.enabled, rotation: w.rotation, device: w.device, vibrate: prefs.vibrate, fx: prefs.fx, autoGas: prefs.autoGas,
+      touchWheel: prefs.touchWheel, touchLock: prefs.touchLock, view3d: prefs.view3d, has3d: !!renderer3d,
+      sim: prefs.sim, gearbox: prefs.gearbox, abs: prefs.abs, tcs: prefs.tcs, carLock: w.carLock, camera: prefs.camera,
+      ffbSupported: WheelFfb.supported, ffbConnected: ffb.connected, ffbStatus: ffbStatus(), ffbStrength: prefs.ffbStrength, ffbInvert: prefs.ffbInvert,
+    }),
+    {
+      view3d: (el) => setView3d((el as HTMLInputElement).checked),
+      sim: (el) => {
+        prefs.sim = (el as HTMLSelectElement).value === '1';
+        store.set('sim', prefs.sim ? '1' : '0');
+        syncSim();
+        applyWheelLock();
+      },
+      gearbox: (el) => {
+        prefs.gearbox = Number((el as HTMLSelectElement).value);
+        store.set('gearbox', String(prefs.gearbox));
+        syncSim();
+      },
+      abs: (el) => {
+        prefs.abs = (el as HTMLInputElement).checked;
+        store.set('abs', prefs.abs ? '1' : '0');
+        syncSim();
+      },
+      tcs: (el) => {
+        prefs.tcs = (el as HTMLInputElement).checked;
+        store.set('tcs', prefs.tcs ? '1' : '0');
+        syncSim();
+      },
+      camera: (el) => {
+        prefs.camera = Number((el as HTMLSelectElement).value);
+        store.set('camera', String(prefs.camera));
+      },
+      carlock: (el) => {
+        w.carLock = (el as HTMLInputElement).checked;
+        saveWheel();
+        applyWheelLock();
+      },
+      wheel: (el) => {
+        w.enabled = (el as HTMLInputElement).checked;
+        saveWheel();
+      },
+      rotation: (el) => {
+        w.rotation = Number((el as HTMLSelectElement).value);
+        saveWheel();
+        applyWheelLock();
+      },
+      device: (el) => {
+        w.device = Number((el as HTMLSelectElement).value);
+        saveWheel();
+      },
+      ffb: () => {
+        if (ffb.connected) void ffb.disconnect().then(showSettings);
+        else
+          void ffb.connect().then((err) => {
+            if (err) toast(err);
+            else toast('Retour de force connecté', true);
+            showSettings();
+          });
+      },
+      ffbtest: () => {
+        if (!ffb.connected) return toast('Connecte d\'abord le retour de force.');
+        ffb.test();
+        toast('Le volant doit tourner vers la DROITE. Sinon, coche « Inverser le sens ».', true);
+      },
+      ffbstrength: (el) => {
+        prefs.ffbStrength = Number((el as HTMLSelectElement).value);
+        store.set('ffb', String(prefs.ffbStrength));
+        ffb.strength = prefs.ffbStrength / 100;
+      },
+      ffbinvert: (el) => {
+        prefs.ffbInvert = ffb.invert = (el as HTMLInputElement).checked;
+        store.set('ffbinv', prefs.ffbInvert ? '1' : '0');
+      },
+      vibrate: (el) => {
+        prefs.vibrate = (el as HTMLInputElement).checked;
+        store.set('vibrate', prefs.vibrate ? '1' : '0');
+        if (prefs.vibrate) feel.impact(250);
+      },
+      fx: (el) => {
+        prefs.fx = fxPrefs.on = (el as HTMLInputElement).checked;
+        store.set('fx', prefs.fx ? '1' : '0');
+      },
+      autogas: (el) => {
+        prefs.autoGas = controls.autoGas = (el as HTMLInputElement).checked;
+        store.set('autogas', prefs.autoGas ? '1' : '0');
+      },
+      touchwheel: (el) => {
+        prefs.touchWheel = (el as HTMLInputElement).checked;
+        store.set('touchwheel', prefs.touchWheel ? '1' : '0');
+        controls.setTouchWheel(prefs.touchWheel, prefs.touchLock);
+      },
+      touchlock: (el) => {
+        prefs.touchLock = Number((el as HTMLSelectElement).value);
+        store.set('touchlock', String(prefs.touchLock));
+        controls.setTouchWheel(prefs.touchWheel, prefs.touchLock);
+      },
+      calib: () => calibrate(),
+      back: () => {
+        clearInterval(settingsTimer);
+        showHome();
+      },
     },
-    rotation: (el) => {
-      w.rotation = Number((el as HTMLSelectElement).value);
-      saveWheel();
-    },
-    device: (el) => {
-      w.device = Number((el as HTMLSelectElement).value);
-      saveWheel();
-    },
-    vibrate: (el) => {
-      prefs.vibrate = (el as HTMLInputElement).checked;
-      store.set('vibrate', prefs.vibrate ? '1' : '0');
-      if (prefs.vibrate) feel.impact(250);
-    },
-    fx: (el) => {
-      prefs.fx = fxPrefs.on = (el as HTMLInputElement).checked;
-      store.set('fx', prefs.fx ? '1' : '0');
-    },
-    autogas: (el) => {
-      prefs.autoGas = controls.autoGas = (el as HTMLInputElement).checked;
-      store.set('autogas', prefs.autoGas ? '1' : '0');
-    },
-    touchwheel: (el) => {
-      prefs.touchWheel = (el as HTMLInputElement).checked;
-      store.set('touchwheel', prefs.touchWheel ? '1' : '0');
-      controls.setTouchWheel(prefs.touchWheel, prefs.touchLock);
-    },
-    touchlock: (el) => {
-      prefs.touchLock = Number((el as HTMLSelectElement).value);
-      store.set('touchlock', String(prefs.touchLock));
-      controls.setTouchWheel(prefs.touchWheel, prefs.touchLock);
-    },
-    calib: () => calibrate(),
-    back: () => {
-      clearInterval(settingsTimer);
-      showHome();
-    },
-  });
-  // Lecture en direct du volant et des pédales.
+  );
+  // Lecture en direct du volant, des pédales et du levier.
   clearInterval(settingsTimer);
   settingsTimer = window.setInterval(() => {
     const el = document.getElementById('wheel-live');
     if (!el) return clearInterval(settingsTimer);
     const pad = firstPad();
     if (!pad) return;
-    const deg = ((pad.axes[w.steerAxis] ?? 0) - w.steerCenter) * w.steerSign * (w.device / 2);
+    const deg = ((pad.axes[w.steerAxis] ?? 0) - w.steerCenter) * w.steerSign * ((controls.hardwareRange ?? w.device) / 2);
     const gas = pedal(pad.axes[w.gasAxis] ?? w.gasRest, w.gasRest), brk = pedal(pad.axes[w.brakeAxis] ?? w.brakeRest, w.brakeRest);
+    const clu = w.clutchAxis >= 0 && w.clutchAxis < pad.axes.length ? pedal(pad.axes[w.clutchAxis], w.clutchRest) : -1;
+    const gi = w.gearButtons.findIndex((b) => b >= 0 && (pad.buttons[b]?.value ?? 0) > 0.5);
+    const pressed = pad.buttons.map((b, i) => (b.pressed || b.value > 0.5 ? i : -1)).filter((i) => i >= 0);
     const bar = (v: number) => `<i style="width:${Math.round(v * 100)}%"></i>`;
-    el.innerHTML = `<b>${ui.esc(pad.id.slice(0, 48))}</b><br>Volant ${Math.round(deg)}° · direction ${Math.round(Math.max(-1, Math.min(1, deg / (w.rotation / 2))) * 100)} %
-      <div class="pbar">GAZ<span>${bar(gas)}</span></div><div class="pbar">FREIN<span>${bar(brk)}</span></div>`;
+    const rot = controls.steerRotation();
+    el.innerHTML = `<b>${ui.esc(pad.id.slice(0, 48))}</b><br>Volant ${Math.round(deg)}° · direction ${Math.round(Math.max(-1, Math.min(1, deg / (rot / 2))) * 100)} % (rotation ${rot}°)
+      <div class="pbar">GAZ<span>${bar(gas)}</span></div><div class="pbar">FREIN<span>${bar(brk)}</span></div>
+      ${clu >= 0 ? `<div class="pbar">EMBR.<span>${bar(clu)}</span></div>` : ''}
+      Levier : <b>${gi < 0 ? 'N' : gi === 6 ? 'R' : gi + 1}</b> · boutons appuyés : ${pressed.length ? pressed.join(', ') : '—'}`;
   }, 80);
 }
 
-/** Calibrage en 4 étapes : repos, volant à droite, accélérateur, frein. */
+/**
+ * Calibrage : repos, volant à droite, accélérateur, frein, puis (facultatif) embrayage,
+ * levier en H (1re et marche arrière), palettes et frein à main.
+ */
 function calibrate(): void {
   const box = document.getElementById('calib')!;
   box.hidden = false;
   const w = controls.wheel;
   let rest: number[] = [];
-  const steps = [
-    'Lâche le volant (au centre) et les pédales, puis SUIVANT.',
-    'Tourne le volant d\'un quart de tour vers la DROITE et garde-le, puis SUIVANT.',
-    'Appuie à fond sur l\'ACCÉLÉRATEUR et garde-le, puis SUIVANT.',
-    'Appuie à fond sur le FREIN et garde-le, puis SUIVANT.',
+  let restButtons: boolean[] = [];
+  const steps: { text: string; optional?: boolean }[] = [
+    { text: 'Lâche le volant (au centre) et les pédales, levier au point mort, puis SUIVANT.' },
+    { text: "Tourne le volant d'un quart de tour vers la DROITE et garde-le, puis SUIVANT." },
+    { text: "Appuie à fond sur l'ACCÉLÉRATEUR et garde-le, puis SUIVANT." },
+    { text: 'Appuie à fond sur le FREIN et garde-le, puis SUIVANT.' },
+    { text: "Appuie à fond sur l'EMBRAYAGE et garde-le, puis SUIVANT.", optional: true },
+    { text: 'Passe la 1re au levier et garde-la, puis SUIVANT.', optional: true },
+    { text: 'Passe la MARCHE ARRIÈRE (levier enfoncé, en bas à droite sur le G29) et garde-la, puis SUIVANT.', optional: true },
+    { text: 'Tiens la palette du rapport + (à droite), puis SUIVANT.', optional: true },
+    { text: 'Tiens la palette du rapport − (à gauche), puis SUIVANT.', optional: true },
+    { text: 'Tiens le bouton qui servira de FREIN À MAIN, puis SUIVANT.', optional: true },
   ];
   let k = 0;
   const moved = (pad: Gamepad, skip: number[], min = 0.25) => {
@@ -394,9 +520,30 @@ function calibrate(): void {
     });
     return best;
   };
+  const newButton = (pad: Gamepad) => pad.buttons.findIndex((b, i) => (b.pressed || b.value > 0.5) && !restButtons[i]);
   const render = () => {
-    box.innerHTML = `<p>Étape ${k + 1}/4 : ${steps[k]}</p><button data-c="next">SUIVANT</button>`;
+    const st = steps[k];
+    box.innerHTML = `<p>Étape ${k + 1}/${steps.length} : ${st.text}</p><button data-c="next">SUIVANT</button>${st.optional ? ' <button class="secondary" data-c="skip">JE N\'EN AI PAS</button>' : ''}`;
     box.querySelector('[data-c=next]')!.addEventListener('click', next);
+    box.querySelector('[data-c=skip]')?.addEventListener('click', skip);
+  };
+  const finish = () => {
+    w.enabled = true;
+    saveWheel();
+    box.innerHTML = '<p>Volant calibré ! Le mode volant est activé. Passe la physique en « Simulation » pour la vraie conduite.</p>';
+    (document.querySelector('[data-a=wheel]') as HTMLInputElement).checked = true;
+  };
+  const skip = () => {
+    if (k === 4) w.clutchAxis = -1;
+    if (k === 5) w.gearButtons = [-1, -1, -1, -1, -1, -1, -1];
+    if (k === 6) w.gearButtons[6] = -1;
+    if (k === 7) w.shiftUpButton = -1;
+    if (k === 8) w.shiftDownButton = -1;
+    if (k === 9) w.handbrakeButton = -1;
+    // Sans levier, inutile de demander la marche arrière.
+    k += k === 5 ? 2 : 1;
+    if (k >= steps.length) return finish();
+    render();
   };
   const next = () => {
     const pad = firstPad();
@@ -404,7 +551,10 @@ function calibrate(): void {
       box.innerHTML = '<p>Aucun volant détecté : branche-le et touche une pédale.</p>';
       return;
     }
-    if (k === 0) rest = [...pad.axes];
+    if (k === 0) {
+      rest = [...pad.axes];
+      restButtons = pad.buttons.map((b) => b.pressed || b.value > 0.5);
+    }
     if (k === 1) {
       const i = moved(pad, [], 0.08);
       if (i < 0) return toast('Tourne le volant plus franchement.');
@@ -414,7 +564,7 @@ function calibrate(): void {
     }
     if (k === 2) {
       const i = moved(pad, [w.steerAxis]);
-      if (i < 0) return toast('Appuie à fond sur l\'accélérateur.');
+      if (i < 0) return toast("Appuie à fond sur l'accélérateur.");
       w.gasAxis = i;
       w.gasRest = rest[i];
     }
@@ -423,13 +573,25 @@ function calibrate(): void {
       if (i < 0) return toast('Appuie à fond sur le frein.');
       w.brakeAxis = i;
       w.brakeRest = rest[i];
-      w.enabled = true;
-      saveWheel();
-      box.innerHTML = '<p>Volant calibré ! Le mode volant est activé.</p>';
-      (document.querySelector('[data-a=wheel]') as HTMLInputElement).checked = true;
-      return;
+    }
+    if (k === 4) {
+      const i = moved(pad, [w.steerAxis, w.gasAxis, w.brakeAxis]);
+      if (i < 0) return toast("Appuie à fond sur l'embrayage (ou « Je n'en ai pas »).");
+      w.clutchAxis = i;
+      w.clutchRest = rest[i];
+    }
+    if (k >= 5) {
+      const b = newButton(pad);
+      if (b < 0) return toast('Aucun bouton détecté : garde-le enfoncé, puis SUIVANT.');
+      // Le levier en H des Logitech donne des boutons consécutifs (1re à 6e).
+      if (k === 5) w.gearButtons = [b, b + 1, b + 2, b + 3, b + 4, b + 5, b + 6];
+      if (k === 6) w.gearButtons[6] = b;
+      if (k === 7) w.shiftUpButton = b;
+      if (k === 8) w.shiftDownButton = b;
+      if (k === 9) w.handbrakeButton = b;
     }
     k++;
+    if (k >= steps.length) return finish();
     render();
   };
   render();
@@ -448,7 +610,7 @@ function showRoam(): void {
       roamIsOnline = false;
       ui.show('<div class="screen"><div class="title small">CHARGEMENT DU MONDE…</div></div>');
       // Laisse l'écran de chargement s'afficher avant la génération du monde.
-      setTimeout(() => enterRoam(new LocalRoam(prefs.name || 'Pilote', prefs.carId, controls)), 50);
+      setTimeout(() => enterRoam(new LocalRoam(prefs.name || 'Pilote', prefs.carId, controls, undefined, prefs.sim)), 50);
     },
     online: () => {
       goFullscreen();
@@ -475,6 +637,7 @@ function enterRoam(view: LocalRoam | OnlineRoam): void {
     onCar: (id) => {
       prefs.carId = id;
       store.set('car', String(id));
+      applyWheelLock(id);
     },
     brag: (text) => {
       if (view.online) conn?.send({ t: 'brag', text });
@@ -525,8 +688,8 @@ function startSolo(cfg: SoloConfig): void {
   ];
   // Le joueur part en fond de grille : il faut remonter !
   entrants.reverse();
-  const view = new LocalRace(cfg.trackId, cfg.laps, entrants, 'me', controls, { items: cfg.items, damage: !cfg.trial && !cfg.drift });
-  ghost = new Ghost(cfg.trackId, 'me');
+  const view = new LocalRace(cfg.trackId, cfg.laps, entrants, 'me', controls, { items: cfg.items, damage: !cfg.trial && !cfg.drift, sim: prefs.sim });
+  ghost = new Ghost(modeKey(cfg.trackId), 'me');
   view.onTick = (s) => ghost?.record(s);
   enterRace(view);
   drift = cfg.drift ? new DriftScore() : null;
@@ -586,6 +749,7 @@ function showLobby(): void {
     laps: (el) => conn!.send({ t: 'config', laps: Number((el as HTMLSelectElement).value) }),
     bots: (el) => conn!.send({ t: 'config', bots: Number((el as HTMLSelectElement).value) }),
     items: (el) => conn!.send({ t: 'config', items: (el as HTMLInputElement).checked }),
+    roomsim: (el) => conn!.send({ t: 'config', sim: (el as HTMLInputElement).checked }),
     share: async () => {
       const url = `${location.origin}/?salle=${room!.code}`;
       try {
@@ -684,6 +848,9 @@ function enterRace(view: RaceView): void {
   renderer.ghost = null;
   hud.extra = '';
   renderer.setTrack(view.track);
+  const mine = view.state.racers.find((r) => r.id === view.myId);
+  if (mine) applyWheelLock(mine.carId);
+  if (renderer3d) renderer3d.camMode = prefs.camera;
   ui.clear();
   hud.show(true);
   touchEl.hidden = !touch;
@@ -737,6 +904,16 @@ addEventListener('keydown', (e) => {
   setView3d(renderer !== renderer3d);
   toast(renderer === renderer3d ? 'Vue 3D' : 'Vue isométrique', true);
 });
+// C : caméra de poursuite, capot ou pare-chocs (vue 3D).
+const CAMERAS = ['Caméra poursuite', 'Caméra capot', 'Caméra pare-chocs'];
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyC' || e.repeat || roam || editor || !renderer3d || renderer !== renderer3d) return;
+  if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+  prefs.camera = (prefs.camera + 1) % CAMERAS.length;
+  store.set('camera', String(prefs.camera));
+  renderer3d.camMode = prefs.camera;
+  toast(CAMERAS[prefs.camera], true);
+});
 controls.onEscape = () => {
   if (race) hud.onMenu();
 };
@@ -753,9 +930,10 @@ function onMyLap(view: RaceView, ticks: number): void {
       hud.message(`+${formatTime(ticks - prev)} SUR LE FANTÔME`, 1600, true);
     }
   }
-  const key = 'best.' + view.state.trackId;
+  const key = 'best.' + modeKey(view.state.trackId);
   const best = Number(store.get(key, '0'));
-  if (isOfficialTrack(view.state.trackId) && (!best || ticks < best)) {
+  // Le classement en ligne reste celui de la conduite arcade (mêmes règles pour tous).
+  if (!view.state.options.sim && isOfficialTrack(view.state.trackId) && (!best || ticks < best)) {
     store.set(key, String(ticks));
     void submitRecord(view.state.trackId, prefs.name || 'Pilote', ticks, me.carId).then((place) => {
       if (place) toast(`Classement : ${place}e meilleur tour sur ${getTrackDef(view.state.trackId).name} !`, true);
@@ -782,10 +960,31 @@ function soundEvents(events: RaceEvent[], myId: string, meX: number, meY: number
   }
 }
 
+/** Boutons du volant (les menus restent à la souris) : OPTIONS pause, SHARE caméra. */
+const wheelPrev: boolean[] = [];
+function pollWheelButtons(): void {
+  if (!controls.wheel.enabled) return;
+  const pad = [...(navigator.getGamepads?.() ?? [])].find((p): p is Gamepad => !!p && isWheelPad(p));
+  if (!pad) return;
+  const hit = (i: number) => {
+    const on = (pad.buttons[i]?.value ?? 0) > 0.5;
+    const was = wheelPrev[i];
+    wheelPrev[i] = on;
+    return on && !was;
+  };
+  const used = new Set([...controls.wheel.gearButtons, controls.wheel.shiftUpButton, controls.wheel.shiftDownButton, controls.wheel.handbrakeButton]);
+  if (!used.has(9) && hit(9) && race) hud.onMenu();
+  if (!used.has(8) && hit(8)) {
+    dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyC', key: 'c' }));
+    dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyC', key: 'c' }));
+  }
+}
+
 function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   padUi.poll(now);
+  pollWheelButtons();
   syncCanvases();
   if (roam) {
     roam.frame(now, dt);
