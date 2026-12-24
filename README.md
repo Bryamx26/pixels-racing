@@ -62,8 +62,11 @@ On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture
 - **Rafale R5** (`src/vehicles/rallyHatch`, `src/physics/rafale.ts`) : citadine de rallye
   cinq portes refaite d'après la planche de décoration envoyée (vues de côté, de dessus, de
   face et d'arrière). La carrosserie est relevée sur ces vues et la décoration est la planche
-  elle-même, ramenée à la palette de la voiture, sans les marques ni les logos, avec le lettrage
-  du jeu (`tools/livery/build_livery.py` refait `livery.png`). Physique R5 : 1 230 kg, 1,6 l turbo
+  elle-même, pixel pour pixel, vitres comprises (bandeaux du pare-brise et de la lunette). Les
+  marques et logos sont remplacés par des sponsors fictifs de même style (`tools/livery/build_livery.py`
+  refait `livery.png`). Phares et feux sont de vraies optiques en relief (`lamps.ts`) : réflecteur,
+  projecteurs, signature LED, clignotants, feux de position, stop et recul, qui s'allument, et deux
+  vrais faisceaux (croisement rabattu, route plus loin). Physique R5 : 1 230 kg, 1,6 l turbo
   de 303 ch et 420 N·m, séquentielle 5 rapports, 4 roues motrices à autobloquants, pneus terre,
   frein à main hydraulique, cage de sécurité dans l'habitacle.
 - **Terre** : nouvelle surface (`Surface.Dirt`) avec son micro-relief (ornières, cailloux) ; les

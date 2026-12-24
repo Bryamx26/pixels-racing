@@ -10,7 +10,8 @@ import * as THREE from 'three';
 import type { SportSedan, SportSedanWheel, WheelName } from '../sportSedan';
 import { SedanLights } from '../sportSedan/lights';
 import { createMaterials } from '../sportSedan/materials';
-import { buildBody, topAt, widthAt } from './body';
+import { buildBody, topAt, topUV, widthAt } from './body';
+import { buildHeadlights, buildTaillights, DepthMap, lampMaterials } from './lamps';
 import liveryUrl from './livery.png';
 import { R_AXLE_R, RALLY_DATA, RALLY_SPEC } from './spec';
 
@@ -29,41 +30,10 @@ function livery(): THREE.Texture {
 }
 
 let bodyCache: ReturnType<typeof buildBody> | null = null;
-
-/** Abscisse de la tôle à la demi-largeur z, sur la face avant (dir 1) ou arrière (−1). */
-function surfaceX(z: number, dir: 1 | -1): number {
-  let a = dir > 0 ? 1.4 : -1.6, b = dir * RALLY_SPEC.length * 0.5;
-  for (let i = 0; i < 40; i++) {
-    const m = (a + b) / 2;
-    if (widthAt(m) > z) a = m;
-    else b = m;
-  }
-  return (a + b) / 2;
-}
-
-/** Bande qui épouse la face avant ou arrière, de z0 à z1, entre y0 et y1. */
-function wrapStrip(dir: 1 | -1, z0: number, z1: number, y0: number, y1: number, out = 0.004): THREE.BufferGeometry {
-  const pos: number[] = [], idx: number[] = [];
-  const n = 10;
-  for (let i = 0; i <= n; i++) {
-    const z = z0 + ((z1 - z0) * i) / n, x = surfaceX(Math.abs(z), dir) + dir * out;
-    pos.push(x, y0, z, x, y1, z);
-    if (i < n) {
-      const k = i * 2;
-      // Face tournée vers l'extérieur de la voiture.
-      if ((dir > 0) === z1 > z0) idx.push(k, k + 2, k + 1, k + 1, k + 2, k + 3);
-      else idx.push(k, k + 1, k + 2, k + 1, k + 3, k + 2);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
+let maps: { front: DepthMap; rear: DepthMap } | null = null;
 
 /** Roue complète (pneu, jante blanche à 16 branches, liseré vert, disque), axe z, face vers +z. */
-function buildWheel(m: ReturnType<typeof createMaterials>, rimMat: THREE.Material, lip: THREE.Material): THREE.Group {
+function buildWheel(m: ReturnType<typeof createMaterials>, rimMat: THREE.Material, lip: THREE.Material, dark: THREE.Material): THREE.Group {
   const R = RALLY_SPEC.wheelRadius, r = RALLY_SPEC.rimRadius, w = RALLY_SPEC.tyreWidth;
   const g = new THREE.Group();
   const prof = [
@@ -72,19 +42,30 @@ function buildWheel(m: ReturnType<typeof createMaterials>, rimMat: THREE.Materia
   ].map(([a, b]) => new THREE.Vector2(a, b));
   const tyre = new THREE.Mesh(new THREE.LatheGeometry(prof, 48).rotateX(Math.PI / 2), m.tyre);
   g.add(tyre);
-  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.004, r - 0.004, w - 0.02, 40, 1, true).rotateX(Math.PI / 2), rimMat);
-  (barrel.material as THREE.Material).side = THREE.DoubleSide;
+  // Fût et fond de jante sombres : les branches blanches se détachent comme sur la planche.
+  const barrel = new THREE.Mesh(new THREE.CylinderGeometry(r - 0.004, r - 0.004, w - 0.02, 40, 1, true).rotateX(Math.PI / 2), dark);
   g.add(barrel);
   const face = w / 2 - 0.035;
+  const back = new THREE.Mesh(new THREE.CircleGeometry(r - 0.006, 40), dark);
+  back.position.z = face - 0.045;
+  g.add(back);
+  // Bord de jante (rebord blanc) devant le liseré vert.
+  const flange = new THREE.Mesh(new THREE.RingGeometry(r - 0.03, r - 0.004, 48), rimMat);
+  flange.position.z = w / 2 - 0.016;
+  g.add(flange);
   const ring = new THREE.Mesh(new THREE.TorusGeometry(r - 0.006, 0.007, 6, 48), lip);
   ring.position.z = w / 2 - 0.012;
   g.add(ring);
-  const spoke = new THREE.BoxGeometry(r - 0.06, 0.017, 0.022);
+  // 16 branches fines, légèrement en creux vers le moyeu (jante de rallye type « 16 rayons »).
+  const len = r - 0.075;
+  const spoke = new THREE.BoxGeometry(len, 0.014, 0.02);
   for (let i = 0; i < 16; i++) {
     const s = new THREE.Mesh(spoke, rimMat);
     const a = (i / 16) * Math.PI * 2;
-    s.position.set(Math.cos(a) * (r / 2 + 0.02), Math.sin(a) * (r / 2 + 0.02), face);
-    s.rotation.z = a;
+    const c = 0.06 + len / 2;
+    s.position.set(Math.cos(a) * c, Math.sin(a) * c, face - 0.012);
+    s.rotation.set(0, 0, a);
+    s.rotateY(0.09);
     g.add(s);
   }
   const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.055, 0.06, 0.03, 20).rotateX(Math.PI / 2), rimMat);
@@ -211,26 +192,33 @@ function buildInterior(m: ReturnType<typeof createMaterials>): THREE.Group {
   return g;
 }
 
-/** Aileron arrière : plan noir sur deux mâts, dérives vert acide. */
+/**
+ * Aileron arrière (relevé sur la vue de côté de la planche) : plan noir posé en haut du hayon,
+ * plus bas que le pavillon et relevé vers l'arrière, grandes dérives vert acide en « botte ».
+ */
 function buildWing(m: ReturnType<typeof createMaterials>, lime: THREE.Material): THREE.Group {
   const g = new THREE.Group();
   g.name = 'RearWing';
-  const span = 1.5, x = -1.7, y = 1.385;
-  const plane = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.022, span), m.blackGloss);
-  plane.position.set(x, y, 0);
-  plane.rotation.z = -0.1;
-  const flap = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.015, span), m.blackGloss);
-  flap.position.set(x - 0.17, y + 0.035, 0);
-  flap.rotation.z = -0.45;
+  const span = 1.38;
+  // Plan principal : de (−1,47 ; 1,29) à (−1,82 ; 1,35).
+  const plane = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.02, span), m.blackGloss);
+  plane.position.set(-1.645, 1.318, 0);
+  plane.rotation.z = -0.17;
+  // Volet relevé au bord de fuite.
+  const flap = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, span), m.blackGloss);
+  flap.position.set(-1.83, 1.365, 0);
+  flap.rotation.z = -0.6;
   g.add(plane, flap);
-  const plate = new THREE.Shape([new THREE.Vector2(0.12, 0.02), new THREE.Vector2(0.08, 0.07), new THREE.Vector2(-0.13, 0.08), new THREE.Vector2(-0.17, 0.035), new THREE.Vector2(-0.14, -0.06), new THREE.Vector2(0.09, -0.035)]);
-  const plateGeo = new THREE.ExtrudeGeometry(plate, { depth: 0.012, bevelEnabled: false });
+  const outline: [number, number][] = [[-1.835, 1.375], [-1.773, 1.346], [-1.761, 1.29], [-1.58, 1.3], [-1.607, 1.217], [-1.777, 1.213], [-1.823, 1.254]];
+  const plateGeo = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.012, bevelEnabled: false });
   for (const s of [-1, 1]) {
     const p = new THREE.Mesh(plateGeo, lime);
-    p.position.set(x - 0.02, y, s * (span / 2) - 0.006);
+    p.position.z = s * (span / 2) - 0.006;
     g.add(p);
-    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.16, 0.014), m.blackGloss);
-    mast.position.set(x + 0.02, y - 0.08, s * 0.32);
+    // Mâts en col de cygne : du plan jusqu'au haut du hayon.
+    const mast = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.014), m.blackGloss);
+    mast.position.set(-1.6, 1.265, s * 0.3);
+    mast.rotation.z = -0.35;
     g.add(mast);
   }
   return g;
@@ -242,12 +230,14 @@ function buildWing(m: ReturnType<typeof createMaterials>, lime: THREE.Material):
 export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
   const m = createMaterials({ caliper: PINK });
   // La décoration remplace la peinture unie : le garage ne la teinte pas (couleur blanche).
-  const paint = new THREE.MeshPhysicalMaterial({ map: livery(), color: 0xffffff, roughness: 0.34, metalness: 0.05, clearcoat: 1, clearcoatRoughness: 0.06 });
+  const paint = new THREE.MeshPhysicalMaterial({ map: livery(), color: 0xa4a4a4, roughness: 0.42, metalness: 0, clearcoat: 0.3, clearcoatRoughness: 0.1, specularIntensity: 0.6 });
   m.paint.dispose();
   m.paint = paint;
   const lime = new THREE.MeshPhysicalMaterial({ color: LIME, roughness: 0.35, clearcoat: 1 });
   const white = new THREE.MeshPhysicalMaterial({ color: WHITE, roughness: 0.3, clearcoat: 1 });
-  const rimMat = new THREE.MeshStandardMaterial({ color: 0xeeeeec, roughness: 0.35, metalness: 0.25 });
+  const rimMat = new THREE.MeshStandardMaterial({ color: 0xdfe1e3, roughness: 0.32, metalness: 0.55 });
+  const rimDark = new THREE.MeshStandardMaterial({ color: 0x26282b, roughness: 0.6, metalness: 0.3, side: THREE.DoubleSide });
+  const inside = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.18, side: THREE.BackSide, depthWrite: false });
 
   const group = new THREE.Group();
   group.name = 'RallyHatch';
@@ -264,36 +254,61 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
   // Dessous des tôles (vu de l'habitacle) : gris sombre.
   const inner = new THREE.Mesh(bodyCache.shell, m.lining);
   inner.name = 'Lining';
-  const glass = new THREE.Mesh(bodyCache.glass, m.glass);
+  // Vitres teintées comme sur la planche : presque noires vues de dehors, claires de l'intérieur
+  // (la face arrière des triangles, vue depuis l'habitacle, est bien plus transparente). Elles
+  // reprennent la planche : bandeaux « pixels rally team » du pare-brise et de la lunette.
+  const tint = m.glass;
+  tint.map = livery();
+  tint.color.set(0xa4a4a4);
+  tint.opacity = 0.97;
+  tint.roughness = 0.03;
+  tint.envMapIntensity = 0.35;
+  tint.specularIntensity = 0.6;
+  tint.side = THREE.FrontSide;
+  const glass = new THREE.Mesh(bodyCache.glass, tint);
   glass.name = 'Glass';
-  (m.glass as THREE.MeshPhysicalMaterial).side = THREE.DoubleSide;
-  body.add(shell, inner, glass);
+  const glassIn = new THREE.Mesh(bodyCache.glass, inside);
+  glassIn.name = 'GlassInside';
+  body.add(shell, inner, glass, glassIn);
 
-  // Écope de toit blanche.
-  const scoop = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.05, 0.42), white);
-  scoop.position.set(0.0, topAt(0) + 0.012, 0);
-  scoop.rotation.z = -0.03;
-  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.36, 0.03), m.cavity);
-  mouth.position.set(0.232, topAt(0) + 0.015, 0);
+  // Écope de toit : blanche, avec le drapeau de la planche sur le dessus.
+  const scoopGeo = new THREE.BoxGeometry(0.57, 0.05, 0.52, 4, 1, 4);
+  {
+    const p = scoopGeo.attributes.position as THREE.BufferAttribute, uv = scoopGeo.attributes.uv as THREE.BufferAttribute;
+    for (let i = 0; i < p.count; i++) uv.setXY(i, ...topUV(p.getX(i) - 0.025, p.getZ(i)));
+  }
+  const scoop = new THREE.Mesh(scoopGeo, paint);
+  scoop.position.set(-0.025, topAt(0) + 0.018, 0);
+  scoop.rotation.z = -0.035;
+  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.03), m.cavity);
+  mouth.position.set(0.262, topAt(0) + 0.022, 0);
   mouth.rotation.y = Math.PI / 2;
   body.add(scoop, mouth);
   body.add(buildWing(m, lime));
 
-  // Rétroviseurs : coque blanche, miroir côté arrière.
+  // Rétroviseurs (relevés sur la planche) : coque blanche arrondie, pied noir, miroir à l'arrière.
+  const mirrorGeo = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI);
   for (const s of [-1, 1]) {
-    const shellM = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.085, 0.16), white);
-    shellM.position.set(0.62, 1.03, s * (widthAt(0.62) + 0.06));
-    shellM.rotation.y = s * 0.12;
-    const glassM = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 0.08), m.chromeDark);
-    glassM.position.set(0.564, 1.03, s * (widthAt(0.62) + 0.06));
+    const mx = 0.47, my = 1.05, mz = s * 0.93;
+    const shellM = new THREE.Mesh(mirrorGeo, white);
+    shellM.scale.set(0.085, 0.045, 0.085);
+    shellM.position.set(mx, my, mz);
+    const back = new THREE.Mesh(new THREE.CircleGeometry(1, 24), m.blackGloss);
+    back.scale.set(0.07, 0.038, 1);
+    back.position.set(mx - 0.035, my, mz);
+    back.rotation.y = -Math.PI / 2;
+    const glassM = new THREE.Mesh(new THREE.CircleGeometry(1, 24), m.chromeDark);
+    glassM.scale.set(0.062, 0.032, 1);
+    glassM.position.set(mx - 0.037, my, mz);
     glassM.rotation.y = -Math.PI / 2;
-    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.03, 0.08), m.blackMatte);
-    arm.position.set(0.64, 1.0, s * (widthAt(0.64) - 0.01));
-    body.add(shellM, glassM, arm);
+    const arm = new THREE.Mesh(new THREE.BoxGeometry(0.08, 0.03, Math.abs(mz) - widthAt(mx) + 0.1), m.blackGloss);
+    arm.position.set(mx + 0.01, my - 0.045, s * ((Math.abs(mz) + widthAt(mx) - 0.12) / 2));
+    body.add(shellM, back, glassM, arm);
   }
   // Lame avant et diffuseur.
-  const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.014, 1.5), m.blackMatte);
-  splitter.position.set(1.84, 0.09, 0);
+  // Lame avant fine, juste sous le bouclier (liseré cyan peint sur la planche).
+  const splitter = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.012, 1.36), m.blackMatte);
+  splitter.position.set(1.93, 0.085, 0);
   const diff = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.02, 1.3), m.blackMatte);
   diff.position.set(-1.86, 0.27, 0);
   diff.rotation.z = 0.25;
@@ -303,18 +318,12 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
   pipe.position.set(-1.98, 0.3, 0);
   body.add(pipe);
 
-  // Feux : bandes émissives posées sur les phares et les feux dessinés dans la décoration.
+  // Feux : vraies optiques en relief, plaquées sur les boucliers (lamps.ts).
+  const lm = lampMaterials();
   const lights = new THREE.Group();
   lights.name = 'Lights';
-  for (const s of [-1, 1]) {
-    const head = new THREE.Mesh(wrapStrip(1, s * 0.27, s * 0.6, 0.6, 0.665), m.headBeam);
-    const drl = new THREE.Mesh(wrapStrip(1, s * 0.3, s * 0.62, 0.585, 0.598, 0.006), m.headLed);
-    const turn = new THREE.Mesh(wrapStrip(1, s * 0.62, s * 0.7, 0.6, 0.63, 0.006), s < 0 ? m.turnL : m.turnR);
-    const tail = new THREE.Mesh(wrapStrip(-1, s * 0.55, s * 0.82, 0.8, 0.9), m.tail);
-    const brake = new THREE.Mesh(wrapStrip(-1, s * 0.58, s * 0.8, 0.83, 0.87, 0.006), m.brake);
-    const rev = new THREE.Mesh(wrapStrip(-1, s * 0.5, s * 0.56, 0.8, 0.84, 0.006), m.reverse);
-    lights.add(head, drl, turn, tail, brake, rev);
-  }
+  maps ??= { front: new DepthMap(bodyCache.shell, 1), rear: new DepthMap(bodyCache.shell, -1) };
+  lights.add(buildHeadlights(maps.front, m, lm), buildTaillights(maps.rear, m, lm));
   body.add(lights);
   body.add(buildInterior(m));
 
@@ -330,7 +339,7 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
     ['RearLeft', 'rearLeft', false],
     ['RearRight', 'rearRight', false],
   ];
-  const proto = buildWheel(m, rimMat, lime);
+  const proto = buildWheel(m, rimMat, lime, rimDark);
   for (const [name, key, front] of defs) {
     const p = pos[key];
     const steer = new THREE.Group();
@@ -346,7 +355,7 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
     wheels.push({ name, steer, spin, front });
   }
   group.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh && obj.name !== 'Glass') obj.castShadow = true;
+    if ((obj as THREE.Mesh).isMesh && !(((obj as THREE.Mesh).material as THREE.Material).transparent)) obj.castShadow = true;
   });
 
   const sl = new SedanLights(m, body, o.realLights ?? false, RALLY_DATA.headlight);
@@ -376,6 +385,9 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
     dispose() {
       for (const mat of Object.values(m)) (mat as THREE.Material).dispose();
       lime.dispose();
+      rimDark.dispose();
+      inside.dispose();
+      for (const mat of Object.values(lm)) mat.dispose();
       white.dispose();
       rimMat.dispose();
     },
