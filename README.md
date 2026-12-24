@@ -1,11 +1,14 @@
 # Pixels Racing — simulation
 
 Simulation de conduite en 3D dans le navigateur, en solo : la **Tempête** (berline sportive
-de 600 ch) sur le circuit du **Val d'Orage**, avec une physique de véhicule réaliste, une
+de 632 ch) sur le circuit du **Val d'Orage**, avec une physique de véhicule réaliste, une
 carrosserie qui se déforme dans les chocs et la prise en charge d'un vrai volant
 (Logitech G29 avec pédalier, levier en H et retour de force).
 
-![Poursuite](docs/apercu-poursuite.jpg)
+![Accueil](docs/interface-accueil.jpg)
+![Conduite](docs/interface-conduite.jpg)
+![Garage](docs/interface-garage.jpg)
+![Pause](docs/interface-pause.jpg)
 ![Cockpit](docs/apercu-cockpit.jpg)
 ![Choc](docs/apercu-choc.jpg)
 
@@ -17,7 +20,7 @@ carrosserie qui se déforme dans les chocs et la prise en charge d'un vrai volan
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # tests de la physique, puis de la direction et du retour de force
+npm test           # tests de la physique, de la direction et du retour de force, puis de l'interface
 npm run build      # site statique dans dist/ (publié sur GitHub Pages)
 ```
 
@@ -40,7 +43,7 @@ Tout tourne à **1000 pas par seconde**, en unités réelles (mètres, kilogramm
 | Carrosserie | ~50 nœuds reliés par des poutres (à la manière de BeamNG) : la tôle plie au-delà de sa limite élastique, les zones d'écrasement absorbent l'énergie, l'avant enfoncé abîme le moteur, un choc près d'une roue fausse le parallélisme |
 | Sol | Asphalte, vibreurs, herbe, graviers : adhérence, résistance et micro-relief différents (bosses, zones usées) |
 
-Mesures des tests (`npm test`) : 0-100 km/h en 3,9 s, 0-200 en 11,1 s, freinage 100-0 en
+Mesures des tests (`npm test`) : 0-100 km/h en 3,9 s, 0-200 en 11,1 s, 334 km/h en pointe, freinage 100-0 en
 37 m avec ABS, 0,95 g en virage, choc frontal à 60 km/h = 62 cm d'écrasement sans rebond.
 
 ## Le circuit (src/track)
@@ -52,14 +55,14 @@ circuit = ajouter une liste de points.
 
 ## Volant Logitech G29
 
-1. **Réglages → Volant → Calibrer** (une fois) : volant, pédales, levier, palettes.
-2. **Réglages → Retour de force → Connecter**, puis **Détecter le sens** en lâchant le volant.
+1. **Commandes et volant → Calibrer** (une fois) : volant, pédales, levier, palettes.
+2. **Paramètres → Retour de force → Connecter**, puis **Détecter le sens** en lâchant le volant.
    Dans G HUB, coupe le **ressort de centrage** et règle la rotation sur 900°.
-3. Boîte **Manuelle** pour le levier en H : débraie pour passer un rapport, sinon ça craque.
-   Décoche « Embrayage automatique » pour pouvoir caler.
+3. Boîte **Levier en H** : débraie pour passer un rapport, sinon ça craque. Mets « Embrayage
+   automatique » sur Non pour pouvoir caler.
 
 Le volant est calé 1:1 sur celui de la voiture (900° butée à butée). **Aucun ressort de rappel**
-n'est simulé : à l'arrêt, le volant reste où on le laisse ; en roulant, il revient parce que les
+n'est simulé d'origine : à l'arrêt, le volant reste où on le laisse ; en roulant, il revient parce que les
 pneus avant le ramènent, et il s'allège quand l'avant glisse. Le jeu coupe aussi le ressort
 interne du G29. Tant que le retour de force n'est pas connecté, ce ressort reste actif : le jeu
 l'indique en bas de l'écran.
@@ -80,11 +83,34 @@ trois lumières (après-midi, coucher de soleil, tombée de la nuit) et résolut
 ## Téléphone et tablette
 
 Les commandes tactiles apparaissent toutes seules : volant à tourner au doigt (ou flèches, ou
-inclinaison du téléphone, dans **Réglages → Écran tactile**), pédales progressives, frein à main,
+inclinaison du téléphone, dans **Paramètres → Écran tactile**), pédales progressives, frein à main,
 rapports et embrayage selon la boîte choisie. Le volant lâché est ramené par les pneus, pas par un
 ressort. Le jeu se joue à l'horizontale et démarre en qualité basse.
 
+## L'interface (src/ui)
+
+Blocs plats noirs, blancs et lavande, grands chiffres fins et jauges en code-barres, en DOM et CSS
+au-dessus de l'image 3D (police Geist embarquée, aucune requête externe).
+
+- **Tableau de bord** : volant à l'angle réel, sans lissage, pédales, vitesse, régime, rapport,
+  chronos par secteurs, carte, limite de vitesse réglable, et la vitesse du tour comparée au
+  meilleur tour tout en bas. En vue cockpit, une réglette d'angle remplace le volant dessiné. Les
+  alertes (choc, dégâts, moteur calé, « Débraye ! ») n'apparaissent que si elles sont vraies.
+- **Accueil, garage, circuits, pause** : la vraie scène 3D. Une session mise en pause se reprend
+  exactement au même instant, même après un passage par le garage.
+- **Paramètres** : chaque réglage agit aussitôt, avec la vraie courbe de réponse à côté. Les
+  nouveaux (sensibilité, retour automatique, assistance de direction, zones mortes et progressivité
+  des pédales) sont neutres d'origine : la conduite ne change pas tant qu'on n'y touche pas.
+- **Commandes** : clavier, manette et boutons du volant réassignables, matériel affiché en direct.
+- Les menus se pilotent à la souris, au doigt, au clavier (flèches, Entrée, Échap), à la manette
+  (croix, A, B) et au G29 (croix, ✕, ○).
+
+Tailles en `rem` : 1rem = 16 px sur un écran de 1600 × 900, et tout suit la taille de l'écran.
+
 ## Commandes clavier (AZERTY, mêmes positions en QWERTY)
+
+Réassignables dans **Commandes et volant**. Au départ :
+
 
 Z/S gaz/frein · Q/D direction · Espace frein à main · Maj gauche embrayage · E/A rapports ·
 C caméra · W/X regarder à gauche/droite · V derrière · R remise en piste · I démarreur ·
@@ -99,6 +125,8 @@ src/render    scène Three.js, circuit, voiture déformable, caméras
 src/vehicles  modèle 3D de la Tempête (conservé de la version précédente)
 src/input     volant / manette / clavier, retour de force WebHID
 src/audio     sons synthétisés
-src/ui        tableau de bord, réglages, calibrage
-tests         run.ts (physique), steering.ts (direction et retour de force)
+src/ui        tableau de bord, navigation, chronos, réglages, calibrage
+src/ui/screens  un module par écran
+tests         run.ts (physique), steering.ts (direction et retour de force), interface.ts (chronos,
+              réglages, touches, reprise de session)
 ```

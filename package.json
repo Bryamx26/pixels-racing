@@ -9,12 +9,13 @@
     "build": "vite build",
     "start": "vite build && vite preview --host",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/run.ts && tsx tests/steering.ts"
+    "test": "tsx tests/run.ts && tsx tests/steering.ts && tsx tests/interface.ts"
   },
   "dependencies": {
     "three": "^0.180.0"
   },
   "devDependencies": {
+    "@fontsource-variable/geist": "^5.3.1",
     "@types/node": "^22.0.0",
     "@types/three": "^0.180.0",
     "tsx": "^4.19.0",

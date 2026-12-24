@@ -75,7 +75,8 @@ export class GameScene {
   private skyCube: THREE.WebGLCubeRenderTarget | null = null;
   private envMap: THREE.WebGLRenderTarget | null = null;
   private post: PostPipeline | null = null;
-  private contact: THREE.Mesh;
+  /** Ombre de contact sous la voiture. */
+  readonly contact: THREE.Mesh;
   /** Objets cachés pendant la prise de vue des reflets (la voiture, ses feux). */
   readonly dynamic = new Set<THREE.Object3D>();
   /** Point d'où sont pris les reflets. */
@@ -299,6 +300,25 @@ export class GameScene {
       cam.fov = 58;
     }
     cam.updateProjectionMatrix();
+  }
+
+  /**
+   * Accueil : la voiture de trois quarts avant, dans la partie droite de l'image. La caméra est
+   * placée dans le repère de la voiture et dérive à peine ; `time` en secondes.
+   */
+  showcase(car: Vehicle, time: number): void {
+    this.follow(car);
+    const cam = this.camera;
+    const sway = Math.sin(time * 0.13), lift = Math.sin(time * 0.09 + 1);
+    // Écran étroit : on recule pour garder la voiture entière.
+    const back = Math.max(1, 1.55 / cam.aspect);
+    cam.position.set(5.4 * back + sway * 0.12, 0.6 + lift * 0.05, (-2.4 + sway * 0.3) * back).applyQuaternion(this.q).add(this.origin);
+    this.v2.set(0.3, 0.78, cam.aspect < 1.2 ? 0 : 1.6).applyQuaternion(this.q).add(this.origin);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(this.v2);
+    cam.fov = 36;
+    cam.updateProjectionMatrix();
+    this.camInit = false;
   }
 
   render(dt: number): void {

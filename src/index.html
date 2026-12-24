@@ -3,59 +3,102 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="theme-color" content="#0a0710" />
     <title>Pixels Racing — simulation</title>
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23d9c9ff' d='M0 0h48v48H0z'/%3E%3Cpath d='M0 48V34C0 15 14 8 48 8v16c-22 0-30 6-30 24z'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="./ui/styles.css" />
   </head>
-  <body>
-    <canvas id="view"></canvas>
-    <div id="notice" hidden></div>
-    <div id="hud" hidden>
-      <div class="lap">
-        <div><span class="k">TOUR</span> <b id="lapNo">1</b></div>
-        <div><span class="k">EN COURS</span> <b id="lapCur">0:00.000</b></div>
-        <div><span class="k">PRÉCÉDENT</span> <b id="lapLast">—</b></div>
-        <div><span class="k">MEILLEUR</span> <b id="lapBest">—</b></div>
-        <div id="delta"></div>
-      </div>
-      <canvas id="map" width="220" height="140"></canvas>
-      <div class="dash">
-        <div class="leds" id="leds"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-        <div class="rpm"><div id="rpmBar"></div><div class="redzone"></div></div>
-        <div class="row">
-          <div class="gear" id="gear">N</div>
-          <div class="speed"><b id="speed">0</b><span>km/h</span></div>
-        </div>
-        <div class="small"><span id="rpm">800</span> tr/min · turbo <span id="boost">0.0</span> bar · <span id="gbMode">AUTO</span></div>
-        <div class="flags" id="flags"></div>
-      </div>
-      <div class="inputs">
-        <div class="wheelinfo">
-          <div class="steer"><div id="steerDot"></div></div>
-          <div class="steer ffb"><div id="ffbBar"></div></div>
-          <span id="ffbText">FORCE</span>
-        </div>
-        <div class="pedals">
-          <div><div id="pClutch"></div><span>E</span></div>
-          <div><div id="pBrake"></div><span>F</span></div>
-          <div><div id="pGas"></div><span>A</span></div>
-        </div>
-      </div>
-      <div class="damage" id="damage" title="Dégâts">
-        <svg viewBox="0 0 60 110"><rect x="8" y="5" width="44" height="100" rx="14" fill="none" stroke="#fff6" stroke-width="2"/>
-          <rect id="dmgFront" x="12" y="8" width="36" height="22" rx="8"/><rect id="dmgLeft" x="10" y="32" width="10" height="46"/>
-          <rect id="dmgRight" x="40" y="32" width="10" height="46"/><rect id="dmgRoof" x="22" y="40" width="16" height="30"/>
-          <rect id="dmgRear" x="12" y="80" width="36" height="22" rx="8"/></svg>
-      </div>
-      <div class="camname" id="camName"></div>
-      <div class="toast" id="toast"></div>
-    </div>
+  <body data-screen="home">
+    <!-- Dessins partagés : volant, silhouette des dégâts, flèche -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="rim" viewBox="0 0 160 160">
+        <circle cx="80" cy="80" r="66" fill="none" stroke="#fafafa" stroke-width="13" />
+        <path d="M20 73H56C62 64 70 60 80 60S98 64 104 73H140V87H106C103 96 97 101 88 103V140H72V103C63 101 57 96 54 87H20Z" fill="#fafafa" />
+        <circle cx="80" cy="81" r="13" fill="#0a0710" />
+        <path d="M80 7.5V20.5" stroke="#936bd9" stroke-width="13" />
+      </symbol>
+      <symbol id="arrow" viewBox="0 0 28 28"><path d="M4 14h20M15 5l9 9-9 9" fill="none" stroke="currentColor" stroke-width="2" /></symbol>
+      <symbol id="logo" viewBox="0 0 48 48">
+        <rect width="48" height="48" fill="var(--logo, #fafafa)" />
+        <path d="M0 48V34C0 15 14 8 48 8V24C26 24 18 30 18 48Z" />
+        <path d="M9 48V38C9 22 22 16 48 16" fill="none" stroke="#fff" stroke-width="1.6" stroke-dasharray="5 4" />
+      </symbol>
+    </svg>
 
+    <canvas id="view"></canvas>
+    <div id="veil"></div>
+
+    <!-- Tableau de bord ------------------------------------------------------------------------------>
+    <div id="hud" hidden>
+      <section id="times" aria-label="Chronos">
+        <div class="split sub"><span id="lapNo">TOUR 1</span><span id="lapSector">Secteur 1</span></div>
+        <div id="lapCur">0:00.000</div>
+        <div class="split" id="lapRow">
+          <div><b id="lapBest">—</b><span class="sub">Meilleur</span></div>
+          <div><b id="lapLast">—</b><span class="sub">Précédent</span></div>
+          <div id="delta" hidden></div>
+        </div>
+        <div id="lapVoid" hidden>Tour non compté</div>
+      </section>
+      <div id="limit" aria-label="Limite de vitesse"><b id="limitValue">130</b><span id="limitText">Limite</span></div>
+      <div id="corner">
+        <button id="hudPause">Pause</button>
+        <svg id="map" aria-hidden="true"><path class="road" /><path class="line" /><circle r="12" /></svg>
+      </div>
+      <div id="alert" role="alert" hidden>
+        <svg class="shape" id="alertShape" viewBox="0 0 78 138" aria-hidden="true"></svg>
+        <div><b id="alertTitle"></b><p class="split"><span id="alertEngine"></span><span id="alertHelp"></span></p></div>
+      </div>
+      <div id="camName"></div>
+      <svg class="shape" id="damage" viewBox="0 0 78 138" role="img" aria-label="Dégâts" hidden></svg>
+      <section id="left" aria-label="Volant et pédales">
+        <div id="wheelBox">
+          <svg class="dial" viewBox="0 0 272 212" aria-hidden="true">
+            <path class="track" d="M45.9 176A104 104 0 1 1 226.1 176" pathLength="100" />
+            <path class="value" id="steerArc" d="M45.9 176A104 104 0 1 1 226.1 176" pathLength="100" />
+            <path class="centre" d="M136 10V30" />
+          </svg>
+          <i id="steerDot"></i>
+          <svg id="wheelRim" aria-hidden="true"><use href="#rim" /></svg>
+          <div id="ruler" aria-hidden="true"><i id="rulerDot"></i></div>
+          <b id="steerDeg">0°</b>
+          <div id="force"><div class="ticks"><i id="ffbBar"></i></div><span id="ffbText">Force 0 %</span></div>
+        </div>
+        <div id="pedals">
+          <div><div class="gauge"><i id="pClutch"></i></div>Embr.</div>
+          <div><div class="gauge"><i id="pBrake"></i></div>Frein</div>
+          <div><div class="gauge"><i id="pGas"></i></div>Gaz</div>
+        </div>
+      </section>
+      <section id="right" aria-label="Moteur et vitesse">
+        <div id="meter">
+          <div id="leds"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <svg class="dial" viewBox="0 0 384 272" aria-hidden="true">
+            <path class="track" d="M38 204A154 154 0 0 1 346 204" pathLength="100" />
+            <path class="red" id="redZone" d="M38 204A154 154 0 0 1 346 204" pathLength="100" />
+            <path class="value" id="rpmArc" d="M38 204A154 154 0 0 1 346 204" pathLength="100" />
+          </svg>
+          <i id="rpmDot"></i>
+          <span id="abs">ABS</span><span id="tcs">TCS</span>
+          <b id="speed">0</b><span id="kmh">km/h</span>
+          <div class="split" id="engineRow"><span><span id="rpm">800</span> <i>tr/min</i></span><span><span id="boost">0,0</span> <i>bar</i></span></div>
+        </div>
+        <div id="gearBox">
+          <div><span id="gbMode">Auto</span><b id="gear">N</b><span id="gbNote">4 × 4</span></div>
+          <div id="gates" aria-hidden="true"></div>
+        </div>
+      </section>
+      <div id="strip" aria-hidden="true">
+        <svg preserveAspectRatio="none"><path id="stripBest" /><polyline id="stripNow" /></svg>
+        <i id="stripHead"></i>
+      </div>
+    </div>
+    <div id="toast" role="status"></div>
+    <div id="notice" hidden></div>
+
+    <!-- Commandes tactiles (src/input/touch.ts) -------------------------------------------------------->
     <div id="touch" hidden>
-      <div id="tSteer"><svg id="tWheel" viewBox="0 0 200 200" aria-label="Volant">
-        <circle cx="100" cy="100" r="86" fill="#0b0d1255" stroke="#15181f" stroke-width="22"/>
-        <circle cx="100" cy="100" r="86" fill="none" stroke="#ffffff30" stroke-width="2"/>
-        <path d="M22 92 L74 84 L126 84 L178 92 L178 108 L128 114 L112 124 L110 180 L90 180 L88 124 L72 114 L22 108 Z" fill="#20242e" stroke="#ffffff30"/>
-        <rect x="94" y="4" width="12" height="20" rx="2" fill="#2f7bff"/></svg></div>
+      <div id="tSteer"><svg id="tWheel" aria-label="Volant"><use href="#rim" /></svg></div>
       <div id="tArrows"><button data-hold="left" aria-label="Gauche">◀</button><button data-hold="right" aria-label="Droite">▶</button></div>
       <div id="tPedals">
         <button id="tClutch" data-hold="clutch">EMBR.</button>
@@ -68,127 +111,143 @@
     </div>
     <div id="rotate" hidden><b>Tourne ton téléphone</b><span>Le jeu se joue à l'horizontale.</span></div>
 
-    <div id="menu" class="screen">
-      <div class="panel">
-        <h1>PIXELS <em>RACING</em></h1>
-        <p class="sub">Simulation · Tempête 600 ch · circuit du Val d'Orage</p>
-        <button id="play" class="big">CONDUIRE</button>
-        <button data-open="settings">RÉGLAGES</button>
-        <button data-open="help">COMMANDES</button>
-        <p class="hint" id="deviceHint"></p>
-      </div>
-    </div>
-
-    <div id="pause" class="screen" hidden>
-      <div class="panel">
-        <h2>PAUSE</h2>
-        <button id="resume" class="big">REPRENDRE</button>
-        <button id="restart">RECOMMENCER (VOITURE RÉPARÉE)</button>
-        <button data-open="settings">RÉGLAGES</button>
-        <button data-open="help">COMMANDES</button>
-        <button id="quit">MENU PRINCIPAL</button>
-      </div>
-    </div>
-
-    <div id="settings" class="screen" hidden>
-      <div class="panel wide">
-        <h2>RÉGLAGES</h2>
-        <div class="cols">
-          <section>
-            <h3>Voiture</h3>
-            <label>Boîte de vitesses
-              <select data-s="gearbox"><option value="auto">Automatique</option><option value="sequential">Séquentielle (palettes)</option><option value="manual">Manuelle (levier en H + embrayage)</option></select>
-            </label>
-            <label class="check"><input type="checkbox" data-s="autoClutch" /> Embrayage automatique</label>
-            <label class="check"><input type="checkbox" data-s="abs" /> ABS</label>
-            <label class="check"><input type="checkbox" data-s="tcs" /> Antipatinage</label>
-            <label>Transmission
-              <select data-s="drive"><option value="AWD">4 roues motrices (dominante arrière)</option><option value="RWD">Propulsion</option></select>
-            </label>
-          </section>
-          <section>
-            <h3>Volant</h3>
-            <label class="check"><input type="checkbox" data-s="wheel" /> Utiliser le volant</label>
-            <label>Rotation du volant physique <output data-o="device"></output>
-              <input type="range" min="180" max="1080" step="10" data-s="device" /></label>
-            <button data-a="calib" class="small">CALIBRER (VOLANT, PÉDALES, LEVIER)</button>
-            <div id="calib" class="calib" hidden></div>
-            <h3>Retour de force</h3>
-            <p class="note" id="ffbState"></p>
-            <button data-a="ffb" class="small">CONNECTER LE RETOUR DE FORCE</button>
-            <button data-a="ffbTest" class="small">DÉTECTER LE SENS (LÂCHE LE VOLANT)</button>
-            <label>Force <output data-o="ff-strength"></output>
-              <input type="range" min="0" max="150" step="5" data-s="ff-strength" /></label>
-            <label>Détails de la route <output data-o="ff-detail"></output>
-              <input type="range" min="0" max="300" step="10" data-s="ff-detail" /></label>
-            <label>Lissage <output data-o="ff-smoothing"></output>
-              <input type="range" min="0" max="100" step="5" data-s="ff-smoothing" /></label>
-            <label>Amortissement <output data-o="ff-damping"></output>
-              <input type="range" min="0" max="100" step="5" data-s="ff-damping" /></label>
-            <label>Allègement à l'arrêt <output data-o="ff-parkingCut"></output>
-              <input type="range" min="0" max="100" step="5" data-s="ff-parkingCut" /></label>
-            <label>Force maximale (sécurité) <output data-o="ff-maxForce"></output>
-              <input type="range" min="10" max="100" step="5" data-s="ff-maxForce" /></label>
-            <label>Compensation du jeu <output data-o="ff-minForce"></output>
-              <input type="range" min="0" max="10" step="1" data-s="ff-minForce" /></label>
-            <label class="check"><input type="checkbox" data-s="ffbInvert" /> Inverser le sens</label>
-            <p class="note">Dans G HUB, coupe « Ressort de centrage » et règle la rotation sur 900°.</p>
-          </section>
-          <section>
-            <h3>Écran tactile</h3>
-            <label>Commandes à l'écran
-              <select data-s="touchShow"><option value="auto">Automatique</option><option value="on">Toujours</option><option value="off">Jamais</option></select></label>
-            <label>Direction
-              <select data-s="touchSteer"><option value="wheel">Volant à tourner</option><option value="arrows">Flèches</option><option value="tilt">Inclinaison du téléphone</option></select></label>
-            <label>Angle pour braquer à fond <output data-o="touchLock"></output>
-              <input type="range" min="80" max="270" step="10" data-s="touchLock" /></label>
-            <p class="note" id="touchNote"></p>
-            <h3>Image et son</h3>
-            <label>Champ de vision cockpit <output data-o="fov"></output>
-              <input type="range" min="40" max="90" step="1" data-s="fov" /></label>
-            <label>Résolution <output data-o="resolution"></output>
-              <input type="range" min="50" max="100" step="5" data-s="resolution" /></label>
-            <label>Qualité graphique
-              <select data-s="quality"><option value="low">Basse</option><option value="medium">Moyenne</option><option value="high">Haute</option><option value="ultra">Ultra</option></select></label>
-            <label>Lumière
-              <select data-s="ambiance"><option value="afternoon">Après-midi</option><option value="sunset">Coucher de soleil</option><option value="dusk">Tombée de la nuit</option></select></label>
-            <label>Volume <output data-o="volume"></output>
-              <input type="range" min="0" max="100" step="5" data-s="volume" /></label>
-          </section>
+    <!-- 1 · Accueil ------------------------------------------------------------------------------------->
+    <main id="home" class="screen" hidden>
+      <header class="bar">
+        <div class="brand"><svg aria-hidden="true"><use href="#logo" /></svg><h1>Pixels Racing</h1></div>
+        <div class="chips"><span id="chipDevice"></span><span id="chipFfb"></span><button data-go="settings" aria-label="Paramètres"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h8M15 6h3M2 14h3M10 14h8" /><circle cx="12.5" cy="6" r="2.5" /><circle cx="7.5" cy="14" r="2.5" /></svg></button></div>
+      </header>
+      <nav id="homeNav" class="list" aria-label="Menu principal">
+        <button id="play" class="play" data-first><b>Jouer</b><span id="playTrack"></span><svg aria-hidden="true"><use href="#arrow" /></svg></button>
+        <button id="continue">Continuer<span id="continueInfo"></span></button>
+        <button data-go="garage">Garage</button>
+        <button data-go="garage" data-focus="carSlot">Sélection du véhicule<span>Tempête</span></button>
+        <button data-go="circuits">Circuits et environnements<span id="homeLight"></span></button>
+        <button id="freeRide">Mode libre<span>Sans chrono</span></button>
+        <button data-go="settings">Paramètres</button>
+        <button data-go="controls">Commandes et volant<span id="homeWheel"></span></button>
+        <button id="exit" class="quiet">Quitter</button>
+      </nav>
+      <section id="homeBand" aria-label="Meilleur tour">
+        <div class="wave"><svg preserveAspectRatio="none" aria-hidden="true"><path class="white" /><path class="black" /></svg><p><span></span><span></span><span></span></p></div>
+        <div class="tile black"><span class="cap" id="homeBestLabel">MEILLEUR TOUR</span><b id="homeBest">—</b><span class="sub" id="homeBestNote"></span></div>
+      </section>
+      <div id="exitAsk" class="ask" hidden>
+        <div role="dialog" aria-modal="true" aria-label="Quitter le jeu">
+          <b id="exitText">Quitter le jeu ?</b>
+          <div><button id="exitNo" class="solid">Rester</button><button id="exitYes" class="soft">Quitter</button></div>
         </div>
-        <button data-close class="big">OK</button>
       </div>
+    </main>
+
+    <!-- Barre commune aux quatre écrans suivants ---------------------------------------------------------->
+    <div id="inner" class="screen" hidden>
+      <header class="bar">
+        <button class="brand" data-go="home"><svg aria-hidden="true"><use href="#logo" /></svg><span>Pixels Racing</span></button>
+        <nav class="tabs" aria-label="Menus"><button data-go="garage">Garage</button><button data-go="circuits">Circuits</button><button data-go="settings">Paramètres</button><button data-go="controls">Commandes</button></nav>
+        <div class="end"><button id="innerDone" class="solid"></button></div>
+      </header>
+
+      <!-- 2 · Garage -->
+      <main id="garage" class="page" hidden>
+        <h1 id="garageTitle">Tempête</h1>
+        <div id="garageBand" aria-hidden="true"></div>
+        <button id="orbit" aria-label="Faire tourner la voiture (flèches gauche et droite)"></button>
+        <section id="cars" aria-label="Véhicule">
+          <span class="cap2">Véhicule</span>
+          <button id="carSlot" aria-pressed="true">Tempête<span>Berline sportive</span></button>
+          <div class="slot">Emplacement libre</div>
+          <div class="slot">Emplacement libre</div>
+        </section>
+        <section id="custom" aria-label="Personnalisation">
+          <span class="cap2">Peinture : <span id="paintName"></span></span>
+          <div id="paints"></div>
+          <div class="slot split"><span>Jantes</span><span>Bientôt</span></div>
+          <div class="slot split"><span>Aérodynamique</span><span>Bientôt</span></div>
+          <div class="slot split"><span>Mécanique</span><span>Bientôt</span></div>
+        </section>
+        <input id="orbitRange" type="range" min="0" max="359" step="1" aria-label="Angle de vue" />
+        <section id="facts" aria-label="Caractéristiques">
+          <div class="tile black">
+            <p class="split sub"><span class="dot">Couple</span><span class="dot pale">Puissance</span></p>
+            <svg id="power" viewBox="0 0 400 118" preserveAspectRatio="none" role="img" aria-label="Courbes de couple et de puissance"><path class="torque" /><path class="kw" /></svg>
+            <p class="split sub"><span id="rpmLo"></span><span>tr/min</span><span id="rpmHi"></span></p>
+          </div>
+          <div class="tile"><span class="sub">Puissance</span><b><span id="factPower"></span><sup>ch</sup></b><div class="ticks"><i id="factPowerBar"></i></div><span class="sub" id="factPowerNote"></span></div>
+          <div class="tile"><span class="sub">Couple</span><b><span id="factTorque"></span><sup>N·m</sup></b><div class="ticks"><i id="factTorqueBar"></i></div><span class="sub" id="factTorqueNote"></span></div>
+          <div class="tile"><span class="sub">Vitesse maximale</span><b><span id="factTop"></span><sup>km/h</sup></b>
+            <dl><div><dd id="factAccel"></dd><dt>0 à 100</dt></div><div><dd id="factMass"></dd><dt>Masse</dt></div><div><dd id="factDrive"></dd><dt>Transmission</dt></div></dl></div>
+        </section>
+      </main>
+
+      <!-- 3 · Circuits -->
+      <main id="circuits" class="page" hidden>
+        <h1 id="circuitName"></h1>
+        <dl id="circuitFacts"><div><dd id="cLength"></dd><dt>Longueur</dt></div><div><dd id="cClimb"></dd><dt>Dénivelé</dt></div><div><dd id="cBest"></dd><dt>Meilleur tour</dt></div></dl>
+        <div id="modes" class="seg" role="group" aria-label="Mode de jeu"><button data-mode="chrono">Contre-la-montre</button><button data-mode="free">Mode libre</button></div>
+        <svg id="circuitMap" role="img" aria-label="Tracé du circuit"><path class="wide" /><path class="line" pathLength="100" /><path class="start" /><g></g></svg>
+        <section id="relief" class="wave" aria-label="Relief du circuit"><svg preserveAspectRatio="none" aria-hidden="true"><path class="white" /><path class="black" /></svg><p class="split"><span><span class="dot">Relief</span><span class="dot white" id="reliefSpeed">Vitesse du meilleur tour</span></span><span id="cSummit"></span></p></section>
+        <section id="lights" aria-label="Environnement"></section>
+        <button id="drive" class="solid"><span id="driveRecap"></span><b>Conduire<svg aria-hidden="true"><use href="#arrow" /></svg></b></button>
+      </main>
+
+      <!-- 7 · Paramètres -->
+      <main id="settings" class="page" hidden>
+        <h1 id="setTitle"></h1>
+        <div id="setTabs" role="tablist" aria-label="Catégories"></div>
+        <section id="setRows" aria-label="Réglages"></section>
+        <section id="setView" class="black" aria-label="Aperçu"></section>
+      </main>
+
+      <!-- 8 · Commandes -->
+      <main id="controls" class="page" hidden>
+        <h1>Commandes</h1>
+        <div id="devTabs" class="seg" role="tablist" aria-label="Périphérique"></div>
+        <section id="live" class="black" aria-label="Volant en direct">
+          <div id="liveWheel">
+            <svg class="dial" viewBox="0 0 480 440" aria-hidden="true">
+              <path class="track" d="M58.1 340A210 210 0 1 1 421.9 340" pathLength="100" /><path class="value" id="liveArc" d="M58.1 340A210 210 0 1 1 421.9 340" pathLength="100" /><path class="centre" d="M240 12V50" />
+            </svg>
+            <i id="liveDot"></i>
+            <svg id="liveRim" aria-hidden="true"><use href="#rim" /></svg>
+          </div>
+          <p id="liveDeg"><b>0°</b><span></span></p>
+          <div id="liveSide">
+            <svg id="shifter" viewBox="0 0 264 150" role="img" aria-label="Grille du levier">
+              <path d="M24 34V116M96 34V116M168 34V116M240 75V116M24 75H240" />
+              <g><text x="24" y="22">1</text><text x="24" y="144">2</text><text x="96" y="22">3</text><text x="96" y="144">4</text><text x="168" y="22">5</text><text x="168" y="144">6</text><text x="240" y="144">R</text></g>
+              <circle id="shiftDot" r="13" cx="96" cy="75" />
+            </svg>
+            <div id="livePedals"><div><div class="gauge"><i id="lClutch"></i></div>Embrayage</div><div><div class="gauge"><i id="lBrake"></i></div>Frein</div><div><div class="gauge"><i id="lGas"></i></div>Gaz</div></div>
+            <div id="calibBox"><p id="liveState"></p><div id="calib" class="calib" hidden></div><button id="calibStart" class="lav">Calibrer le volant</button></div>
+          </div>
+        </section>
+        <section id="binds" aria-label="Touches"></section>
+      </main>
     </div>
 
-    <div id="help" class="screen" hidden>
-      <div class="panel wide">
-        <h2>COMMANDES</h2>
-        <div class="cols">
-          <section>
-            <h3>Volant G29</h3>
-            <p>Volant 900° calé 1:1 sur celui de la voiture. Pédales : accélérateur, frein, embrayage.</p>
-            <p>Levier en H : 1re à 6e et marche arrière (enfoncer le levier). Débraie pour passer, sinon ça craque.</p>
-            <p>Palettes : rapports en séquentielle. △ caméra, OPTIONS remise en piste, ENTRÉE démarreur.</p>
-          </section>
-          <section>
-            <h3>Clavier (AZERTY ; en QWERTY, mêmes positions)</h3>
-            <p><b>Z ↑</b> accélérer · <b>S ↓</b> freiner · <b>Q ←</b> <b>D →</b> tourner</p>
-            <p><b>Espace</b> frein à main · <b>Maj gauche</b> embrayage · <b>E</b> rapport + · <b>A</b> rapport −</p>
-            <p><b>C</b> caméra · <b>W</b> / <b>X</b> regarder à gauche / à droite · <b>V</b> derrière · <b>R</b> remise en piste</p>
-            <p><b>I</b> démarreur (moteur calé) · <b>L</b> phares · <b>H</b> tableau de bord · <b>Retour arrière</b> réparer · <b>Échap</b> pause</p>
-          </section>
-          <section>
-            <h3>Téléphone</h3>
-            <p>Fais tourner le volant au doigt. Quand tu le lâches, les pneus le ramènent, comme dans la vraie voiture.</p>
-            <p>Pédales : plus ton doigt est haut, plus tu appuies. À l'arrêt, garde le frein pour reculer (boîte automatique).</p>
-            <h3>Manette</h3>
-            <p>Stick gauche : direction · RT / LT : gaz / frein · A : frein à main · X : embrayage</p>
-            <p>RB / LB : rapports · Y : caméra · VIEW : remise en piste · MENU : pause</p>
-          </section>
-        </div>
-        <button data-close class="big">OK</button>
-      </div>
-    </div>
+    <!-- 6 · Pause ------------------------------------------------------------------------------------------>
+    <main id="pause" class="screen" hidden>
+      <nav class="list" aria-label="Pause">
+        <h1>Pause</h1>
+        <button id="resume" class="play" data-first><b>Reprendre</b><svg aria-hidden="true"><use href="#arrow" /></svg></button>
+        <button id="restart">Recommencer, voiture réparée</button>
+        <button data-go="settings">Paramètres</button>
+        <button data-go="controls">Commandes et volant</button>
+        <button id="quit">Menu principal</button>
+      </nav>
+      <section id="pauseLap" class="tile black" aria-label="Tour en cours">
+        <span class="cap" id="pLap"></span><b id="pTime"></b>
+        <table><thead><tr><th scope="col">Secteur</th><th scope="col">Ce tour</th><th scope="col">Meilleur</th><th scope="col">Écart</th></tr></thead><tbody id="pSectors"></tbody></table>
+      </section>
+      <section id="pauseCar" class="tile" aria-label="Voiture">
+        <span class="cap">VOITURE</span>
+        <div class="split"><div><b><span id="pHealth"></span><sup>%</sup></b><span class="sub">Puissance du moteur</span></div><svg class="shape" id="pShape" viewBox="0 0 78 138" role="img" aria-label="État de la carrosserie"></svg></div>
+        <dl><div><dd id="pGearbox"></dd><dt>Boîte</dt></div><div><dd id="pDrive"></dd><dt>Transmission</dt></div><div><dd id="pAbs"></dd><dt>Freins</dt></div><div><dd id="pTcs"></dd><dt>Motricité</dt></div></dl>
+      </section>
+      <section id="pauseBand" class="wave" aria-label="Vitesse sur le tour"><svg preserveAspectRatio="none" aria-hidden="true"><path class="white" /><path class="black" /></svg><i id="pauseHead"></i><p class="split"><span><span class="dot">Ce tour</span><span class="dot white" id="pBest"></span></span><span id="pTop"></span></p></section>
+    </main>
+
     <script type="module" src="./main.ts"></script>
   </body>
 </html>
