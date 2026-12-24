@@ -24,6 +24,8 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
 
   const ask = (on: boolean) => {
     $('exitAsk').hidden = !on;
+    // Derrière la question, plus rien n'est atteignable au clavier ou au lecteur d'écran.
+    for (const e of $$('#home > :not(#exitAsk)')) e.inert = on;
     $('exitText').textContent = 'Quitter le jeu ?';
     $('exitYes').hidden = false;
     $('exitNo').textContent = 'Rester';
@@ -65,6 +67,7 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
     show() {
       refresh();
       $('exitAsk').hidden = true;
+      for (const e of $$('#home > :not(#exitAsk)')) e.inert = false;
       $('playTrack').textContent = circuit.def.name;
       $('homeLight').textContent = LIGHTS.find((l) => l.id === settings.ambiance)!.name;
       const go = $<HTMLButtonElement>('continue');
@@ -76,9 +79,8 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
       white.setAttribute('d', best ? curvePath(relief, lo, hi) : '');
       const times = best ? sectorTimes(best.splits, best.t) : [];
       $$('#homeBand p span').forEach((e, i) => (e.textContent = `S${i + 1}${times[i] ? ` ${formatTime(times[i])}` : ''}`));
-      $('homeBest').textContent = formatTime(lap.best);
-      $('homeBest').style.fontSize = lap.best === null ? '2rem' : '';
-      if (lap.best === null) $('homeBest').textContent = 'Pas encore de temps';
+      $('homeBest').textContent = lap.best === null ? 'Pas encore de temps' : formatTime(lap.best);
+      $('homeBest').classList.toggle('none', lap.best === null);
       $('homeBestNote').textContent = best ? `Vitesse sur un tour, ${km}` : `Relief du circuit, ${km}`;
     },
   };

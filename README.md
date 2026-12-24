@@ -107,6 +107,16 @@ au-dessus de l'image 3D (police Geist embarquée, aucune requête externe).
 
 Tailles en `rem` : 1rem = 16 px sur un écran de 1600 × 900, et tout suit la taille de l'écran.
 
+**Petits écrans** (téléphone, tablette, petite fenêtre) : les mêmes blocs sont rangés autrement pour que
+chaque écran tienne en entier, sans défiler, à l'horizontale comme à la verticale. Les textes restent à 11 px
+environ ou plus. Le défilement ne revient que si le joueur agrandit lui-même les textes de son téléphone.
+
+**Accessibilité** : tout se fait au clavier avec un focus bien visible, chaque commande a un nom pour les
+lecteurs d'écran, les textes se détachent assez du fond (4,5:1, ou 3:1 pour les grands), on peut zoomer dans les menus, et les
+réglages « moins d'animations » et « contraste élevé » du système sont respectés.
+
+![Sur téléphone](docs/interface-telephone.jpg)
+
 ## Commandes clavier (AZERTY, mêmes positions en QWERTY)
 
 Réassignables dans **Commandes et volant**. Au départ :

@@ -8,7 +8,7 @@ import { DEFAULT_TUNING, FULL_NM, softClip, type FfbTuning } from '../../input/f
 import { shape, TOUCH_DEFAULT } from '../../input/touch';
 import { DEFAULT_ASSISTS } from '../../physics/vehicle';
 import { LIGHTS } from '../../render/lightShots';
-import { $, html, num } from '../dom';
+import { $, $$, html, num } from '../dom';
 import type { Game, Screen } from '../game';
 import { defaultSettings } from '../settings';
 
@@ -194,7 +194,9 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
       note = '';
       render();
     };
-    $('setTabs').append(b);
+    b.id = `setTab${i}`;
+    b.setAttribute('aria-controls', 'setRows');
+    $$('#setTabs [role=tablist]')[0].append(b);
     return b;
   });
   const reset = html<HTMLButtonElement>('<button class="reset">Valeurs d’origine de cette page</button>');
@@ -210,18 +212,20 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
     aside();
   };
 
-  function row(r: Row): HTMLElement {
+  function row(r: Row, i: number): HTMLElement {
     const el = html('<div class="row"><span></span></div>');
     const name = el.firstElementChild as HTMLElement;
     name.textContent = r.label;
     if (r.hint) {
       const h = document.createElement('small');
+      h.id = `hint${i}`;
       h.textContent = r.hint;
       name.append(h);
     }
     if ('opts' in r) {
       const box = html('<div class="opts" role="group"></div>');
       box.ariaLabel = r.label;
+      if (r.hint) box.setAttribute('aria-describedby', `hint${i}`);
       const all = r.opts.map(([text, v]) => {
         const b = document.createElement('button');
         b.textContent = text;
@@ -240,6 +244,7 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
       const input = html<HTMLInputElement>('<input type="range">'), out = document.createElement('output');
       Object.assign(input, { min: String(r.min), max: String(r.max), step: String(r.step), value: String(r.get()) });
       input.ariaLabel = r.label;
+      if (r.hint) input.setAttribute('aria-describedby', `hint${i}`);
       const sync = () => {
         const v = Number(input.value), text = r.text?.(v);
         input.style.setProperty('--p', `${((v - r.min) / (r.max - r.min)) * 100}%`);
@@ -262,7 +267,12 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
     const g = groups[tab];
     $('setTitle').textContent = g.name;
     tabs.forEach((b, i) => b.setAttribute('aria-selected', String(i === tab)));
-    $('setRows').replaceChildren(...g.rows.map(row));
+    const rows = $('setRows');
+    rows.setAttribute('aria-labelledby', `setTab${tab}`);
+    rows.replaceChildren(...g.rows.map(row));
+    // Petit écran : la mise en page dépend du nombre de lignes.
+    rows.classList.toggle('many', g.rows.length > 5);
+    $('settings').style.setProperty('--n', String(g.rows.length));
     aside();
   }
 

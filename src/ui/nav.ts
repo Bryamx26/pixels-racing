@@ -8,6 +8,8 @@ import { $, $$ } from './dom';
 
 export type ScreenId = 'home' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive';
 const INNER: ScreenId[] = ['garage', 'circuits', 'settings', 'controls'];
+const TITLES: Partial<Record<ScreenId, string>> = { garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause' };
+const VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
 
 /** Croix d'un volant : Chrome la donne sur l'axe 9, de −1 (haut) à 1 par huitièmes de tour. */
 export function hat(v: number | undefined): [number, number] {
@@ -45,13 +47,17 @@ export class Nav {
     if (used && used !== document.body) this.last.set(from, used);
     if (to === 'home' || to === 'pause') this.origin = to;
     this.screen = to;
-    document.body.dataset.screen = to;
+    // Sur <html> aussi : la taille de base des textes dépend de l'écran.
+    document.body.dataset.screen = document.documentElement.dataset.screen = to;
     $('home').hidden = to !== 'home';
     $('pause').hidden = to !== 'pause';
     const inner = INNER.includes(to);
     $('inner').hidden = !inner;
     for (const s of INNER) $(s).hidden = s !== to;
-    for (const b of $$('.tabs button')) b.toggleAttribute('aria-current', b.dataset.go === to);
+    for (const b of $$('.tabs button')) b.dataset.go === to ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current');
+    document.title = TITLES[to] ? `${TITLES[to]} — Pixels Racing` : 'Pixels Racing — simulation';
+    // En piste, un zoom resté du menu cacherait des commandes : on revient à l'échelle 1.
+    $$<HTMLMetaElement>('meta[name=viewport]', document.documentElement)[0].content = VIEWPORT + (to === 'drive' ? ', maximum-scale=1' : '');
     this.onChange(to, from);
     if (to === 'drive') {
       (document.activeElement as HTMLElement | null)?.blur();
@@ -67,8 +73,8 @@ export class Nav {
     this.enterTimer = window.setTimeout(() => box.classList.remove('enter'), 2000);
     const again = from === 'drive' ? undefined : this.last.get(to);
     const first = focus ? $(focus) : again && this.targets().includes(again) ? again : ($$('[data-first]', box)[0] ?? $$(`.tabs [data-go='${to}']`)[0]);
-    if (this.keys) first?.focus({ preventScroll: true });
-    else (document.activeElement as HTMLElement | null)?.blur();
+    // Au doigt et à la souris, le focus va sur l'écran lui-même : un lecteur d'écran l'annonce.
+    (this.keys && first ? first : $(to)).focus({ preventScroll: true });
   }
 
   /** Revient à l'accueil ou à la pause, selon d'où l'on vient. */

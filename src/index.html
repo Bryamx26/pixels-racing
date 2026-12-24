@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="fr">
+<html lang="fr" data-screen="home">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
     <meta name="theme-color" content="#0a0710" />
     <title>Pixels Racing — simulation</title>
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48'%3E%3Cpath fill='%23d9c9ff' d='M0 0h48v48H0z'/%3E%3Cpath d='M0 48V34C0 15 14 8 48 8v16c-22 0-30 6-30 24z'/%3E%3C/svg%3E" />
@@ -25,11 +25,11 @@
       </symbol>
     </svg>
 
-    <canvas id="view"></canvas>
+    <canvas id="view" aria-hidden="true"></canvas>
     <div id="veil"></div>
 
     <!-- Tableau de bord ------------------------------------------------------------------------------>
-    <div id="hud" hidden>
+    <main id="hud" aria-label="Tableau de bord" hidden>
       <section id="times" aria-label="Chronos">
         <div class="split sub"><span id="lapNo">TOUR 1</span><span id="lapSector">Secteur 1</span></div>
         <div id="lapCur">0:00.000</div>
@@ -40,7 +40,7 @@
         </div>
         <div id="lapVoid" hidden>Tour non compté</div>
       </section>
-      <div id="limit" aria-label="Limite de vitesse"><b id="limitValue">130</b><span id="limitText">Limite</span></div>
+      <div id="limit" role="group" aria-label="Limite de vitesse"><b id="limitValue">130</b><span id="limitText">Limite</span></div>
       <div id="corner">
         <button id="hudPause">Pause</button>
         <svg id="map" aria-hidden="true"><path class="road" /><path class="line" /><circle r="12" /></svg>
@@ -92,27 +92,27 @@
         <svg preserveAspectRatio="none"><path id="stripBest" /><polyline id="stripNow" /></svg>
         <i id="stripHead"></i>
       </div>
-    </div>
+    </main>
     <div id="toast" role="status"></div>
     <div id="notice" hidden></div>
 
     <!-- Commandes tactiles (src/input/touch.ts) -------------------------------------------------------->
-    <div id="touch" hidden>
-      <div id="tSteer"><svg id="tWheel" aria-label="Volant"><use href="#rim" /></svg></div>
+    <div id="touch" role="region" aria-label="Commandes tactiles" hidden>
+      <div id="tSteer"><svg id="tWheel" role="img" aria-label="Volant"><use href="#rim" /></svg></div>
       <div id="tArrows"><button data-hold="left" aria-label="Gauche">◀</button><button data-hold="right" aria-label="Droite">▶</button></div>
       <div id="tPedals">
-        <button id="tClutch" data-hold="clutch">EMBR.</button>
+        <button id="tClutch" data-hold="clutch" aria-label="Embrayage">EMBR.</button>
         <div id="tBrake" class="tpedal" role="button" aria-label="Frein"><div class="fill"></div><span>FREIN</span></div>
-        <div id="tGas" class="tpedal" role="button" aria-label="Accélérateur"><div class="fill"></div><span>GAZ</span></div>
+        <div id="tGas" class="tpedal" role="button" aria-label="Gaz (accélérateur)"><div class="fill"></div><span>GAZ</span></div>
       </div>
       <div id="tSide"><button data-hold="handbrake">FREIN À MAIN</button>
         <div id="tGears"><button data-hold="down" aria-label="Rapport inférieur">−</button><button data-hold="up" aria-label="Rapport supérieur">+</button></div></div>
       <div id="tTop"><button data-tap="pause">PAUSE</button><button data-tap="camera">VUE</button><button data-hold="back">ARRIÈRE</button><button data-tap="reset">REMETTRE</button><button data-tap="lights">PHARES</button><button id="tStart" data-hold="starter">DÉMARRER</button></div>
     </div>
-    <div id="rotate" hidden><b>Tourne ton téléphone</b><span>Le jeu se joue à l'horizontale.</span></div>
+    <div id="rotate" role="dialog" aria-modal="true" aria-labelledby="rotateText" hidden><b id="rotateText">Tourne ton téléphone</b><span>Le jeu se joue à l'horizontale.</span><button id="rotateBack" class="solid">Revenir au menu</button></div>
 
     <!-- 1 · Accueil ------------------------------------------------------------------------------------->
-    <main id="home" class="screen" hidden>
+    <main id="home" class="screen" aria-label="Accueil" tabindex="-1" hidden>
       <header class="bar">
         <div class="brand"><svg aria-hidden="true"><use href="#logo" /></svg><h1>Pixels Racing</h1></div>
         <div class="chips"><span id="chipDevice"></span><span id="chipFfb"></span><button data-go="settings" aria-label="Paramètres"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h8M15 6h3M2 14h3M10 14h8" /><circle cx="12.5" cy="6" r="2.5" /><circle cx="7.5" cy="14" r="2.5" /></svg></button></div>
@@ -133,7 +133,7 @@
         <div class="tile black"><span class="cap" id="homeBestLabel">MEILLEUR TOUR</span><b id="homeBest">—</b><span class="sub" id="homeBestNote"></span></div>
       </section>
       <div id="exitAsk" class="ask" hidden>
-        <div role="dialog" aria-modal="true" aria-label="Quitter le jeu">
+        <div role="dialog" aria-modal="true" aria-labelledby="exitText">
           <b id="exitText">Quitter le jeu ?</b>
           <div><button id="exitNo" class="solid">Rester</button><button id="exitYes" class="soft">Quitter</button></div>
         </div>
@@ -143,13 +143,13 @@
     <!-- Barre commune aux quatre écrans suivants ---------------------------------------------------------->
     <div id="inner" class="screen" hidden>
       <header class="bar">
-        <button class="brand" data-go="home"><svg aria-hidden="true"><use href="#logo" /></svg><span>Pixels Racing</span></button>
+        <button class="brand" data-go="home" aria-label="Pixels Racing, retour à l'accueil"><svg aria-hidden="true"><use href="#logo" /></svg><span>Pixels Racing</span></button>
         <nav class="tabs" aria-label="Menus"><button data-go="garage">Garage</button><button data-go="circuits">Circuits</button><button data-go="settings">Paramètres</button><button data-go="controls">Commandes</button></nav>
         <div class="end"><button id="innerDone" class="solid"></button></div>
       </header>
 
       <!-- 2 · Garage -->
-      <main id="garage" class="page" hidden>
+      <main id="garage" class="page" aria-label="Garage" tabindex="-1" hidden>
         <h1 id="garageTitle">Tempête</h1>
         <div id="garageBand" aria-hidden="true"></div>
         <button id="orbit" aria-label="Faire tourner la voiture (flèches gauche et droite)"></button>
@@ -181,26 +181,26 @@
       </main>
 
       <!-- 3 · Circuits -->
-      <main id="circuits" class="page" hidden>
+      <main id="circuits" class="page" aria-label="Circuits" tabindex="-1" hidden>
         <h1 id="circuitName"></h1>
         <dl id="circuitFacts"><div><dd id="cLength"></dd><dt>Longueur</dt></div><div><dd id="cClimb"></dd><dt>Dénivelé</dt></div><div><dd id="cBest"></dd><dt>Meilleur tour</dt></div></dl>
         <div id="modes" class="seg" role="group" aria-label="Mode de jeu"><button data-mode="chrono">Contre-la-montre</button><button data-mode="free">Mode libre</button></div>
         <svg id="circuitMap" role="img" aria-label="Tracé du circuit"><path class="wide" /><path class="line" pathLength="100" /><path class="start" /><g></g></svg>
         <section id="relief" class="wave" aria-label="Relief du circuit"><svg preserveAspectRatio="none" aria-hidden="true"><path class="white" /><path class="black" /></svg><p class="split"><span><span class="dot">Relief</span><span class="dot white" id="reliefSpeed">Vitesse du meilleur tour</span></span><span id="cSummit"></span></p></section>
-        <section id="lights" aria-label="Environnement"></section>
+        <div id="lights" role="radiogroup" aria-label="Environnement"></div>
         <button id="drive" class="solid"><span id="driveRecap"></span><b>Conduire<svg aria-hidden="true"><use href="#arrow" /></svg></b></button>
       </main>
 
       <!-- 7 · Paramètres -->
-      <main id="settings" class="page" hidden>
+      <main id="settings" class="page" aria-label="Paramètres" tabindex="-1" hidden>
         <h1 id="setTitle"></h1>
-        <div id="setTabs" role="tablist" aria-label="Catégories"></div>
-        <section id="setRows" aria-label="Réglages"></section>
+        <div id="setTabs"><div role="tablist" aria-label="Catégories"></div></div>
+        <section id="setRows" role="tabpanel"></section>
         <section id="setView" class="black" aria-label="Aperçu"></section>
       </main>
 
       <!-- 8 · Commandes -->
-      <main id="controls" class="page" hidden>
+      <main id="controls" class="page" aria-label="Commandes" tabindex="-1" hidden>
         <h1>Commandes</h1>
         <div id="devTabs" class="seg" role="tablist" aria-label="Périphérique"></div>
         <section id="live" class="black" aria-label="Volant en direct">
@@ -218,16 +218,16 @@
               <g><text x="24" y="22">1</text><text x="24" y="144">2</text><text x="96" y="22">3</text><text x="96" y="144">4</text><text x="168" y="22">5</text><text x="168" y="144">6</text><text x="240" y="144">R</text></g>
               <circle id="shiftDot" r="13" cx="96" cy="75" />
             </svg>
-            <div id="livePedals"><div><div class="gauge"><i id="lClutch"></i></div>Embrayage</div><div><div class="gauge"><i id="lBrake"></i></div>Frein</div><div><div class="gauge"><i id="lGas"></i></div>Gaz</div></div>
+            <div id="livePedals"><div><div class="gauge"><i id="lClutch"></i></div><span class="long">Embrayage</span><span class="short">Embr.</span></div><div><div class="gauge"><i id="lBrake"></i></div>Frein</div><div><div class="gauge"><i id="lGas"></i></div>Gaz</div></div>
             <div id="calibBox"><p id="liveState"></p><div id="calib" class="calib" hidden></div><button id="calibStart" class="lav">Calibrer le volant</button></div>
           </div>
         </section>
-        <section id="binds" aria-label="Touches"></section>
+        <section id="binds" role="tabpanel"></section>
       </main>
     </div>
 
     <!-- 6 · Pause ------------------------------------------------------------------------------------------>
-    <main id="pause" class="screen" hidden>
+    <main id="pause" class="screen" aria-label="Pause" tabindex="-1" hidden>
       <nav class="list" aria-label="Pause">
         <h1>Pause</h1>
         <button id="resume" class="play" data-first><b>Reprendre</b><svg aria-hidden="true"><use href="#arrow" /></svg></button>

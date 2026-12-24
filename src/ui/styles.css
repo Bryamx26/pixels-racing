@@ -22,19 +22,27 @@
   --bands: linear-gradient(90deg, var(--lav-3) 33.33%, #d0b9fc 33.33% 66.67%, var(--lav-3) 66.67%);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-html { font-size: max(9px, min(1vw, 1.7778vh)); }
+/* Hauteur utile : sur téléphone, la barre d'adresse du navigateur est déjà retirée. */
+:root { --vh: 1vh; }
+@supports (height: 1dvh) { :root { --vh: 1dvh; } }
+html { font-size: max(9px, min(1vw, var(--vh) * 1.7778)); }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: var(--night); overscroll-behavior: none; }
 body { color: #fff; font: 400 1rem/1.3 'Geist Variable', 'Helvetica Neue', Arial, sans-serif; font-variant-numeric: tabular-nums; user-select: none; -webkit-user-select: none; }
 #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+main:focus-visible { outline: none; box-shadow: none; }
 [hidden] { display: none !important; }
+/* On peut zoomer dans les menus ; en piste, les doigts conduisent. */
+html { touch-action: manipulation; }
+body[data-screen='drive'] { touch-action: none; }
 h1, h2, p, dl, dd, b { margin: 0; font-weight: 400; }
 i { font-style: normal; }
 svg { display: block; }
 button { font: inherit; color: inherit; background: none; border: 0; border-radius: 0; padding: 0; margin: 0; cursor: pointer; text-align: left; }
 button:disabled { cursor: default; opacity: 0.4; }
 :focus { outline: none; }
-:focus-visible { outline: 3px solid var(--lav-4); outline-offset: 2px; }
+/* Anneau double, sombre et clair : il se voit sur le noir, le blanc et la lavande. */
+:focus-visible { outline: 3px solid #000; outline-offset: 2px; box-shadow: 0 0 0 2px #fff, 0 0 0 7px #fff; }
 .split { display: flex; justify-content: space-between; align-items: center; }
 .sub { color: var(--mute); font-size: 0.875rem; }
 .cap { font-size: 0.875rem; letter-spacing: 0.02em; color: #a79fb6; }
@@ -64,7 +72,7 @@ button:disabled { cursor: default; opacity: 0.4; }
 .shape rect { fill: var(--dim); }
 
 /* --- Tableau de bord ------------------------------------------------------------------------------- */
-#hud { position: fixed; top: 0; bottom: 0; left: 50%; width: min(100vw, 220vh); transform: translateX(-50%); pointer-events: none; z-index: 5; }
+#hud { position: fixed; top: 0; bottom: 0; left: 50%; width: min(100vw, var(--vh) * 220); transform: translateX(-50%); pointer-events: none; z-index: 5; }
 #hud > * { position: absolute; }
 #times { left: 2.5rem; top: 2.5rem; width: 18.75rem; padding: 1.125rem 1.375rem 1.25rem; background: var(--glass); }
 #lapCur { font-size: 3.75rem; font-weight: 300; letter-spacing: -0.047em; line-height: 1.12; }
@@ -180,7 +188,7 @@ body[data-screen='home'] #notice { left: auto; right: 3.5rem; bottom: 12.25rem; 
 .list { position: absolute; left: 3.5rem; width: 32.5rem; display: flex; flex-direction: column; align-items: flex-start; }
 .list button { width: 28.75rem; min-height: 3.125rem; padding: 0 1.5rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; font-size: 1.3125rem; transition: background 0.16s, color 0.16s, padding 0.22s var(--ease); }
 .list button span { font-size: 0.875rem; color: #c9c1d8; white-space: nowrap; }
-.list button:not(:disabled):not(.play):is(:hover, :focus-visible) { background: var(--lav-2); color: #000; padding-left: 2rem; outline: none; }
+.list button:not(:disabled):not(.play):is(:hover, :focus-visible) { background: var(--lav-2); color: #000; padding-left: 2rem; outline: none; box-shadow: none; }
 .list button:is(:hover, :focus-visible) span { color: #3b2a5e; }
 .list button:disabled:hover span { color: #c9c1d8; }
 .list button:not(:disabled):active { background: #fff !important; color: #000; }
@@ -189,7 +197,7 @@ body[data-screen='home'] #notice { left: auto; right: 3.5rem; bottom: 12.25rem; 
 .list .play b { flex: 1; font-weight: 300; letter-spacing: -0.045em; line-height: 0.95; }
 .list .play span { font-size: 0.9375rem; color: #000; }
 .list .play svg { width: 1.75rem; height: 1.75rem; }
-.list .play:is(:hover, :focus-visible) { background: var(--lav-3); width: 31.25rem; outline: none; }
+.list .play:is(:hover, :focus-visible) { background: var(--lav-3); width: 31.25rem; outline: none; box-shadow: none; }
 .tile { background: var(--paper); color: #000; display: flex; flex-direction: column; justify-content: space-between; }
 .tile.black { background: #000; color: #fff; }
 .tile:not(.black) .sub { color: var(--mute-ink); }
@@ -235,6 +243,7 @@ body[data-screen='home'] #veil { display: block; }
 #homeBand p span:first-child { padding-left: 3.5rem; }
 #homeBand .tile { width: 21.25rem; padding: 1.375rem 1.75rem; }
 #homeBand .tile b { font-size: 4rem; }
+#homeBand .tile b.none { font-size: 2rem; }
 .ask { position: absolute; inset: 0; z-index: 5 !important; background: rgba(10, 7, 16, 0.72); display: grid; place-items: center; }
 .ask > div { width: 28.75rem; padding: 2rem; background: var(--paper); color: #000; display: grid; gap: 1.75rem; }
 .ask b { font-size: 2.5rem; font-weight: 300; letter-spacing: -0.04em; line-height: 1.05; }
@@ -263,6 +272,7 @@ body[data-screen='garage'] #inner { background: none; }
 #garageBand { left: 0; right: 0; bottom: 15.25rem; height: 11.625rem; }
 #orbit { left: 18.125rem; right: 18.125rem; top: 11rem; bottom: 19.125rem; cursor: grab; touch-action: none; }
 #orbit:active { cursor: grabbing; }
+#orbit:focus-visible { outline-offset: -4px; box-shadow: none; }
 #cars, #custom { top: 11rem; width: 13.25rem; display: flex; flex-direction: column; gap: 0.25rem; }
 #cars { left: 3.5rem; }
 #custom { right: 3.5rem; }
@@ -321,8 +331,10 @@ input#orbitRange { left: 50%; bottom: 15.75rem; width: 20rem; height: 2.75rem; m
 /* --- 7 · Paramètres ------------------------------------------------------------------------------------------ */
 #settings h1 { left: 24.625rem; }
 #setTabs { left: 0; top: 18.5rem; bottom: 0; width: 24.75rem; padding-top: 1.75rem; background: var(--lav-3); display: flex; flex-direction: column; overflow-y: auto; }
+#setTabs > div { display: contents; }
 #setTabs button { min-height: 4rem; padding: 0 1.75rem 0 3.5rem; font-size: 1.25rem; }
-#setTabs button:is(:hover, :focus-visible) { background: var(--lav-2); outline: none; }
+#setTabs button:is(:hover, :focus-visible) { background: var(--lav-2); }
+#setTabs button:focus-visible { outline-offset: -5px; box-shadow: inset 0 0 0 2px #fff; }
 #setTabs button[aria-selected='true'] { background: #000; color: #fff; }
 #setTabs .reset { margin-top: auto; min-height: 4.5rem; font-size: 0.9375rem; }
 #setRows { left: 25rem; top: 18.5rem; bottom: 0; width: 43.5rem; padding: 1.625rem 2.5rem; background: var(--paper); display: flex; flex-direction: column; overflow-y: auto; }
@@ -374,6 +386,7 @@ input#orbitRange { left: 50%; bottom: 15.75rem; width: 20rem; height: 2.75rem; m
 #shifter text { font-size: 20px; fill: #fff; text-anchor: middle; }
 #shifter circle { fill: var(--lav-2); }
 #livePedals { flex: 1 1 3.75rem; min-height: 3.75rem; max-height: 11rem; display: flex; gap: 1.375rem; font-size: 0.875rem; text-align: center; color: #a79fb6; }
+#livePedals .short { display: none; }
 #livePedals > div { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 0.625rem; }
 #livePedals .gauge { background: repeating-linear-gradient(0deg, var(--dim) 0 3px, transparent 3px 6px); }
 #livePedals .gauge i { background: repeating-linear-gradient(0deg, var(--lav-3) 0 3px, transparent 3px 6px); }
@@ -433,17 +446,17 @@ body[data-screen='pause'] #view { filter: blur(0.5625rem); transform: scale(1.03
 #touch button, .tpedal, #tSteer { pointer-events: auto; touch-action: none; }
 #touch button { background: var(--glass); text-align: center; padding: 0 12px; min-height: 40px; font-size: 11px; letter-spacing: 0.3px; }
 #touch button.on { background: var(--lav-2); color: #000; }
-#tSteer { left: calc(var(--pad) + env(safe-area-inset-left)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); width: min(52vh, 34vw, 260px); aspect-ratio: 1; border-radius: 50%; background: rgba(10, 7, 16, 0.42); }
+#tSteer { left: calc(var(--pad) + env(safe-area-inset-left)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); width: min(var(--vh) * 52, 34vw, 260px); aspect-ratio: 1; border-radius: 50%; background: rgba(10, 7, 16, 0.42); }
 #tWheel { width: 100%; height: 100%; display: block; will-change: transform; }
 #tArrows { left: calc(var(--pad) + env(safe-area-inset-left)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); display: flex; gap: 4px; }
-#touch #tArrows button { width: min(24vh, 15vw, 110px); height: min(30vh, 130px); font-size: 26px; }
+#touch #tArrows button { width: min(var(--vh) * 24, 15vw, 110px); height: min(var(--vh) * 30, 130px); font-size: 26px; }
 #tPedals { right: calc(var(--pad) + env(safe-area-inset-right)); bottom: calc(var(--pad) + env(safe-area-inset-bottom)); display: flex; gap: 4px; align-items: flex-end; }
-.tpedal { position: relative; width: min(22vh, 12vw, 96px); height: min(44vh, 210px); overflow: hidden; display: flex; align-items: flex-end; justify-content: center; color: #000; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.24) 0 2px, transparent 2px 6px), rgba(217, 201, 255, 0.82); }
-#tBrake { height: min(36vh, 170px); }
+.tpedal { position: relative; width: min(var(--vh) * 22, 12vw, 96px); height: min(var(--vh) * 44, 210px); overflow: hidden; display: flex; align-items: flex-end; justify-content: center; color: #000; background: repeating-linear-gradient(0deg, rgba(0, 0, 0, 0.24) 0 2px, transparent 2px 6px), rgba(217, 201, 255, 0.82); }
+#tBrake { height: min(var(--vh) * 36, 170px); }
 .tpedal .fill { position: absolute; left: 0; right: 0; bottom: 0; height: 0; background: repeating-linear-gradient(0deg, #000 0 3px, transparent 3px 6px); }
 .tpedal span { position: relative; font-size: 12px; font-weight: 500; padding: 3px 6px; margin-bottom: 6px; background: var(--lav-2); pointer-events: none; }
-#touch #tClutch { height: min(28vh, 130px); padding: 0 8px; }
-#tSide { right: calc(var(--pad) + env(safe-area-inset-right)); bottom: calc(var(--pad) + env(safe-area-inset-bottom) + min(44vh, 210px) + 8px); display: flex; gap: 4px; }
+#touch #tClutch { height: min(var(--vh) * 28, 130px); padding: 0 8px; }
+#tSide { right: calc(var(--pad) + env(safe-area-inset-right)); bottom: calc(var(--pad) + env(safe-area-inset-bottom) + min(var(--vh) * 44, 210px) + 8px); display: flex; gap: 4px; }
 #tGears { display: flex; gap: 4px; }
 #touch #tGears button { width: 48px; font-size: 22px; padding: 0; }
 #tTop { top: calc(8px + env(safe-area-inset-top)); left: 50%; transform: translateX(-50%); display: flex; gap: 2px; }
@@ -451,7 +464,9 @@ body[data-screen='pause'] #view { filter: blur(0.5625rem); transform: scale(1.03
 #rotate { position: fixed; inset: 0; z-index: 30; background: var(--lav-1); color: #000; display: grid; place-content: center; text-align: center; gap: 8px; }
 #rotate b { font-size: 34px; font-weight: 300; letter-spacing: -0.04em; line-height: 1.05; }
 #rotate span { font-size: 15px; color: var(--mute-lav); }
+#rotate button { justify-self: center; height: 48px; margin-top: 16px; padding: 0 24px; font-size: 15px; }
 /* Au doigt, le bas de l'écran appartient aux commandes : compteur compact au centre. */
+body.touch #hud { width: 100%; }
 body.touch #left, body.touch #corner button, body.touch #damage, body.touch #limit:not(.over) { display: none; }
 body.touch #limit { top: 58px; }
 body.touch #limit > * { width: 44px; height: 34px; font-size: 17px; }
@@ -459,23 +474,23 @@ body.touch #right { right: auto; left: 50%; transform: translateX(-50%); bottom:
 body.touch #meter { width: 112px; height: 62px; }
 body.touch #meter .dial, body.touch #rpmDot, body.touch #abs:not(.on), body.touch #tcs:not(.on), body.touch #engineRow { display: none; }
 body.touch #leds { height: 5px; }
-body.touch #abs, body.touch #tcs { top: 8px; font-size: 9px; padding: 0 3px; }
+body.touch #abs, body.touch #tcs { top: 7px; font-size: 11px; line-height: 1.2; padding: 0 2px; }
 body.touch #abs { left: 4px; }
 body.touch #tcs { right: 4px; }
 body.touch #speed { top: 9px; font-size: 38px; }
-body.touch #kmh { top: 45px; font-size: 10px; }
+body.touch #kmh { top: 45px; font-size: 11px; line-height: 1.2; }
 body.touch #gearBox { width: 54px; height: 62px; }
 body.touch #gates, body.touch #gbMode, body.touch #gearBox:not(.warn) #gbNote { display: none; }
 body.touch #gearBox > div:first-child { padding: 0; justify-content: center; align-items: center; text-align: center; }
 body.touch #gear, body.touch #gearBox.stall #gear { font-size: 44px; line-height: 1; }
 body.touch #gearBox.warn #gear { font-size: 26px; }
-body.touch #gearBox.warn #gbNote { font-size: 10px; margin: 0; }
+body.touch #gearBox.warn #gbNote { font-size: 11px; margin: 0; }
 body.touch #times { top: 8px; left: calc(8px + env(safe-area-inset-left)); width: auto; padding: 6px 10px; }
 body.touch #lapCur { font-size: 24px; }
-body.touch #times .sub { font-size: 9px; }
-body.touch #lapRow { gap: 10px; margin-top: 2px; font-size: 11px; }
+body.touch #times .sub { font-size: 11px; line-height: 1.2; }
+body.touch #lapRow { gap: 10px; margin-top: 2px; font-size: 12px; line-height: 1.2; }
 body.touch #delta { padding: 2px 5px; }
-body.touch #lapVoid { font-size: 10px; margin-top: 2px; }
+body.touch #lapVoid { font-size: 11px; margin-top: 2px; }
 body.touch #corner { top: 8px; right: calc(8px + env(safe-area-inset-right)); }
 body.touch #map { width: 104px; height: 60px; padding: 5px; }
 body.touch #strip { height: 4px; }
@@ -486,91 +501,283 @@ body.touch #alert { top: 54px; width: 300px; margin-left: -150px; height: 66px; 
 body.touch #alert svg { width: 48px; height: 66px; padding: 6px 8px; }
 body.touch #alert > div { padding: 9px 12px; }
 body.touch #alertTitle { font-size: 20px; }
-body.touch #alert p { font-size: 11px; }
+body.touch #alert p { font-size: 12px; }
 body.touch #alertHelp { display: none; }
 body.touch #notice { display: none; }
-@media (max-width: 640px) { body.touch #map { display: none; } #tTop { left: auto; right: calc(8px + env(safe-area-inset-right)); transform: none; } #touch #tTop button { padding: 0 8px; font-size: 10px; } }
+/* Entre le chrono et la carte, quand la place manque. */
+@media (max-width: 800px) { #tTop { left: calc(200px + env(safe-area-inset-left)); right: calc(120px + env(safe-area-inset-right)); transform: none; justify-content: center; } #touch #tTop button { padding: 0 clamp(4px, 1.1vw, 10px); } body.touch #alert { left: calc(200px + env(safe-area-inset-left)); width: 280px; margin-left: 0; } }
+@media (max-width: 640px) { body.touch #map { display: none; } #tTop { right: calc(8px + env(safe-area-inset-right)); justify-content: flex-end; } #touch #tTop button { padding: 0 6px; letter-spacing: 0; } }
 
-/* --- Petits écrans : les menus défilent, les cibles restent assez grandes pour le doigt ----------------------------- */
-@media (max-width: 1000px), (max-height: 520px) {
-  html { font-size: 12px; }
-  .screen { overflow-y: auto; padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left); }
-  .bar { position: relative; left: 0; right: 0; top: 0; height: auto; padding: 1rem 1.5rem; flex-wrap: wrap; gap: 0.5rem; }
-  #inner .brand, #inner .end { width: auto; }
-  #inner .brand span { display: none; }
-  .tabs button, .end button { padding: 0 1rem; }
-  .list { position: relative; left: 0; top: 0 !important; width: 100%; padding: 0 1.5rem 1.5rem; }
-  .list button { max-width: 100%; }
-  .list button, .tabs button, .end button, .seg button, .opts button, #setTabs button, .lav, .calib button, #paints button { min-height: 44px; }
-  input[type='range'] { height: 44px; }
-  #homeNav .play { height: 5.75rem; }
-  #homeNav .play b { font-size: 3.25rem; }
-  #homeBand { position: relative; height: 9.375rem; }
-  #homeBand .tile { width: 16.25rem; padding: 1rem 1.25rem; }
-  #homeBand .tile b { font-size: 2.75rem; }
-  #home::after { position: fixed; }
+/* --- Petits écrans : chaque écran tient en entier, sans défiler -------------------------------------------------------
+   Mêmes blocs, rangés autrement. Ici 1rem = 16 px sur un téléphone de 800 × 314 (à l'horizontale) ou de 384 × 640 (à la
+   verticale), et ne descend jamais sous 14,5 px : les textes restent lisibles et les boutons assez grands pour le doigt.
+   La hauteur se compte en dvh : la barre d'adresse du navigateur est déjà retirée. Le défilement ne revient que si le
+   joueur agrandit lui-même les textes dans son téléphone. */
+@media (max-width: 1199px), (max-height: 520px) {
+  .screen { display: flex; flex-direction: column; overflow-y: auto; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .bar { position: relative; inset: auto; flex: none; height: auto; padding: 0.25rem 1rem; gap: 0.5rem; }
+  .brand, #inner .brand { width: auto; height: 2.5rem; gap: 0.625rem; font-size: 1rem; }
+  .brand { flex: none; white-space: nowrap; }
+  .brand svg { width: 2rem; height: 2rem; }
+  #inner .end { width: auto; }
+  .tabs button, .end button { height: 2.5rem; padding: 0 0.875rem; font-size: 0.875rem; }
+  .chips { font-size: 0.8125rem; min-width: 0; }
+  .chips span { height: 2.5rem; padding: 0 0.75rem; max-width: 15rem; min-width: 0; }
+  .chips button { flex: none; width: 2.75rem; height: 2.5rem; }
+  .page { position: relative; inset: auto; flex: 1 1 auto; min-height: 0; display: grid; }
+  #inner .page > * { position: static; inset: auto; min-width: 0; min-height: 0; width: auto; height: auto; margin: 0; }
+  #inner #settings > h1, #inner #controls > h1 { position: absolute; width: 0.0625rem; height: 0.0625rem; padding: 0; overflow: hidden; clip-path: inset(50%); }
+  /* Listes de l'accueil et de la pause */
+  .list, #pause .list { position: static; width: auto; display: grid; grid-template-columns: 1fr 1fr; align-items: stretch; }
+  .list button { width: auto; min-height: 0; padding: 0 0.625rem; flex-direction: column; align-items: flex-start; justify-content: center; gap: 0; font-size: 0.9375rem; line-height: 1.2; }
+  .list button span { font-size: 0.75rem; }
+  .list button:not(:disabled):not(.play):is(:hover, :focus-visible) { padding-left: 1rem; }
+  .list .play, #homeNav .play, #pause .play { grid-column: 1 / -1; width: auto; height: auto; margin: 0 0 0.25rem; padding: 0 0.75rem; flex-direction: row; align-items: center; gap: 0.75rem; }
+  .list .play:is(:hover, :focus-visible) { width: auto; }
+  .list .play:focus-visible { outline: 3px solid #fff; }
+  #homeNav .play b, #pause .play b { font-size: 2.125rem; }
+  #homeNav .play span, #homeNav .play svg { margin: 0; }
+  .list .play svg { width: 1.5rem; height: 1.5rem; }
+  #homeBand { position: static; height: auto; }
+  #home > #homeBand { z-index: 1; }
+  #homeBand .wave { min-height: 0; }
+  #homeBand svg { top: 0.1875rem; height: calc(100% - 1.5625rem); }
+  #homeBand p { bottom: 0.3125rem; font-size: 0.75rem; }
+  #homeBand p span, #homeBand p span:first-child { padding-left: 1rem; }
+  #homeBand .tile { width: 12.5rem; padding: 0.375rem 1rem; justify-content: center; }
+  #homeBand .tile b { font-size: 1.5rem; line-height: 1.1; }
+  #homeBand .tile b.none { font-size: 1rem; letter-spacing: -0.03em; line-height: 1.5; }
+  #homeBand .tile .cap, #homeBand .tile .sub { font-size: 0.75rem; line-height: 1.15; }
+  .ask > div { width: min(26.25rem, calc(100% - 2rem)); padding: 1.25rem; gap: 1.125rem; }
+  .ask b { font-size: 1.875rem; }
+  .ask button { height: 2.75rem; }
   body[data-screen='home'] #notice { display: none; }
-  .page { position: relative; display: flex; flex-direction: column; }
-  .page > * { position: relative !important; inset: auto !important; width: auto !important; margin: 0; }
-  .page > h1 { font-size: 4rem; padding: 0.25rem 1.5rem 1rem; white-space: normal; }
   /* Garage */
-  .page > #garageTitle { font-size: min(22vw, 12.5rem); padding: 0; height: 0; line-height: 0.8; }
-  #garage > #garageBand { position: absolute !important; left: 0 !important; right: 0 !important; top: 9.375rem !important; height: 6.875rem; }
-  #orbit { height: 16.25rem; }
-  input#orbitRange { width: 60% !important; margin: 0 auto 0.75rem; }
-  #cars, #custom { padding: 0.75rem 1.5rem; background: var(--lav-1); }
-  #garage #cars { order: 3; }
-  #garage #custom { order: 4; }
-  #facts { height: auto; grid-template-columns: 1fr 1fr; order: 5; }
-  #facts .tile, #facts .tile:first-child, #facts .tile:last-child { padding: 1.125rem 1.5rem; min-height: 11.25rem; gap: 0.625rem; }
+  .tile > b { font-size: 1.75rem; }
+  sup { font-size: 0.8125rem; vertical-align: 0.5625rem; margin-left: 0.25rem; }
+  #cars .cap2, #custom > .cap2 { padding: 0; font-size: 0.75rem; line-height: 1rem; }
+  #inner #garage > #garageTitle { position: absolute; left: 0; right: 0; pointer-events: none; }
+  #inner #garage > #garageBand { position: absolute; left: 0; right: 0; }
+  #carSlot { height: 2.75rem; padding: 0 0.75rem; line-height: 1.15; font-size: 0.9375rem; }
+  #carSlot span { font-size: 0.75rem; }
+  #cars .slot, #custom .slot { height: auto; min-height: 1.75rem; padding: 0 0.75rem; font-size: 0.75rem; }
+  #paints { margin: 0; }
+  #paints button { height: 2.5rem; }
+  #paints [aria-pressed='true'] { box-shadow: inset 0 0 0 0.1875rem #000, inset 0 0 0 0.3125rem #fff; }
+  #inner #garage > #orbitRange { width: 13.75rem; height: 2.5rem; justify-self: center; align-self: end; z-index: 1; }
+  #facts .tile, #facts .tile:first-child, #facts .tile:last-child { padding: 0.4375rem 0.75rem; gap: 0.1875rem; }
+  #facts .sub, #facts dt, #facts dd { font-size: 0.75rem; line-height: 1.25; }
+  #facts .ticks { height: 0.5rem; }
+  #facts dl { gap: 0.375rem; white-space: nowrap; }
+  #facts .dot { gap: 0.3125rem; }
+  #facts .dot::before { width: 0.5rem; height: 0.5rem; }
+  #power { flex: 1 1 0; min-height: 0; height: 0; }
   /* Circuits */
-  #circuitFacts { padding: 0 1.5rem 1rem; flex-wrap: wrap; gap: 0.75rem 2rem; }
-  #modes { padding: 0 1.5rem 1rem; }
-  #circuitMap { width: 100% !important; height: auto; max-height: 62vh; padding: 0 1.5rem 1.5rem; }
-  #lights { height: auto; display: grid; grid-template-columns: repeat(3, 1fr); }
-  #lights button { width: auto; height: 8.125rem; }
-  #lights span { font-size: 0.8125rem; padding: 0 0.625rem; height: 2.25rem; }
-  #drive { height: 9.375rem; padding: 1.25rem 1.5rem; }
-  #drive b { font-size: 3.25rem; }
-  /* Paramètres et commandes */
-  #setTabs { flex-direction: row; overflow-x: auto; padding: 0; }
-  #setTabs button { min-height: 3rem; padding: 0 1.125rem; font-size: 1rem; white-space: nowrap; }
-  #setTabs .reset { margin: 0; }
-  #setRows { padding: 0.75rem 1.5rem; overflow: visible; }
-  .row { grid-template-columns: minmax(7.5rem, 1fr) minmax(0, 1.5fr) 5.25rem; min-height: 4rem; }
-  .opts { flex-wrap: wrap; }
-  #setView { padding: 1.5rem; }
-  #setView .plot svg, #setView canvas { height: 11.25rem; }
-  #devTabs { padding: 0 1.5rem; flex-wrap: wrap; }
-  #live { order: 5; height: 28.75rem; }
-  #liveWheel { transform: scale(0.8); transform-origin: 0 0; left: 1rem; }
-  #liveSide { left: auto; right: 1.5rem; top: 1.5rem; }
-  #binds { padding: 0.75rem 1.5rem; overflow: visible; }
-  #binds .grid { grid-auto-rows: 3.25rem; max-height: none; }
+  #inner #circuits > h1 { padding: 0 1rem; font-size: 2.625rem; line-height: 1; }
+  #circuitFacts { padding: 0 1rem; gap: 1.5rem; }
+  #circuitFacts dd { font-size: 1.25rem; line-height: 1.15; }
+  #circuitFacts dt { font-size: 0.75rem; }
+  #modes { padding: 0 1rem; }
+  #modes button { height: 2.5rem; padding: 0 0.875rem; font-size: 0.875rem; white-space: nowrap; }
+  #inner #circuits > #circuitMap { width: 100%; height: 100%; padding: 0 1rem 0.25rem; }
+  #circuitMap text { font-size: 14px; }
+  #inner #circuits > #relief { position: relative; }
+  #relief svg { top: 0.1875rem; height: calc(100% - 1.4375rem); }
+  #relief p { left: 1rem; right: 1rem; bottom: 0.25rem; font-size: 0.75rem; }
+  #lights button { flex: 1 1 0; width: auto; height: auto; }
+  #lights canvas { position: absolute; inset: 0; }
+  #lights span { height: 1.75rem; padding: 0 0.625rem; font-size: 0.75rem; }
+  #drive { padding: 0.625rem 1rem; }
+  #drive span { font-size: 0.75rem; }
+  #drive b { font-size: min(2.125rem, 9vw); align-items: center; }
+  #drive svg { flex: none; width: 1.75rem; height: 1.75rem; }
+  /* Paramètres */
+  #setTabs { padding: 0; overflow: visible; }
+  #setTabs button { flex: 1 1 0; min-height: 2.25rem; padding: 0 1rem; font-size: 0.875rem; line-height: 1.15; }
+  #setTabs .reset { margin: 0; min-height: 2.25rem; font-size: 0.75rem; }
+  #setRows { padding: 0.25rem 1rem; display: grid; grid-auto-rows: minmax(min-content, 1fr); overflow: visible; }
+  .row { max-height: none; min-height: 0; gap: 0 0.75rem; }
+  .row > span:first-child { font-size: 0.875rem; line-height: 1.15; }
+  .row small { font-size: 0.75rem; line-height: 1.15; }
+  .row output { font-size: 1.25rem; }
+  .row output small { font-size: 0.75rem; margin-left: 0.125rem; }
+  .row input, .row input::-webkit-slider-thumb { height: 2rem; }
+  .opts button { min-height: 2.25rem; padding: 0 0.25rem; font-size: 0.8125rem; }
+  #setView { padding: 0.625rem 1rem; gap: 0.5rem; overflow: visible; }
+  #setView > p { font-size: 0.8125rem; line-height: 1.25; min-height: 0; }
+  #setView .plot { flex: 1 1 0; min-height: 0; display: flex; flex-direction: column; }
+  #setView .plot svg { flex: 1 1 0; min-height: 0; height: 0; }
+  #setView .plot p { margin-top: 0.25rem; font-size: 0.75rem; line-height: 1.2; gap: 0.625rem; }
+  #setView .plot p span:first-child { white-space: nowrap; }
+  #setView .plot p span:last-child { text-align: right; }
+  #setView .hot { stroke-width: 4.5; }
+  #setView canvas { flex: 1 1 0; min-height: 0; height: 0; }
+  #setView .share b { font-size: 2.125rem; }
+  #setView .share .sub { font-size: 0.75rem; }
+  #setView .share .ticks { height: 0.75rem; margin: 0.25rem 0 0; }
+  #setView .acts:empty { display: none; }
+  #setView .lav, #calibBox .lav, .calib button { height: auto; min-height: 2.375rem; padding: 0.125rem 0.625rem; font-size: 0.8125rem; line-height: 1.15; }
+  /* Commandes */
+  #devTabs button { height: 2.5rem; padding: 0 1rem; font-size: 0.875rem; }
+  #inner #controls > #live { position: relative; }
+  #liveWheel, #liveWheel .dial { width: 8.125rem; height: 7.4375rem; }
+  #liveWheel { left: 0.625rem; top: 0.625rem; }
+  #liveRim { left: 1.15rem; top: 1.0625rem; width: 5.825rem; height: 5.825rem; }
+  #liveDot { left: 4.0625rem; top: 3.975rem; }
+  #liveDot::after { width: 0.8125rem; height: 0.8125rem; left: -0.4062rem; top: -3.9625rem; border-width: 0.125rem; }
+  #liveDeg { left: 1rem; top: 8.375rem; bottom: auto; gap: 0.5rem; align-items: center; }
+  #liveDeg b { font-size: 1.625rem; }
+  #liveDeg span { font-size: 0.75rem; line-height: 1.15; }
+  #liveSide { display: contents; }
+  #shifter, #livePedals, #calibBox { position: absolute; }
+  #shifter { width: 5.5rem; height: 3.125rem; }
+  #shifter text { font-size: 30px; }
+  #livePedals { height: 3.875rem; min-height: 0; max-height: none; gap: 0.5rem; font-size: 0.75rem; line-height: 1.2; }
+  #livePedals > div { gap: 0.1875rem; }
+  #livePedals .long { display: none; }
+  #livePedals .short { display: inline; }
+  #calibBox { gap: 0.375rem; font-size: 0.75rem; line-height: 1.25; }
+  #calibBox:has(#calib:not([hidden])) #liveState { display: none; }
+  .calib { gap: 0.375rem; }
+  .calib div { gap: 0.25rem; grid-auto-flow: column; grid-auto-columns: 1fr; }
+  #binds { padding: 0.25rem 1rem; overflow: visible; }
+  #binds .grid { grid-auto-rows: minmax(0, 1fr); column-gap: 0.875rem; max-height: none; min-height: 0; }
+  #binds .grid > div { gap: 0.25rem; font-size: 0.8125rem; line-height: 1.1; }
+  #binds .grid button { min-width: 2.5rem; height: calc(100% - 0.25rem); max-height: 2.5rem; padding: 0 0.3125rem; font-size: 0.8125rem; }
+  #binds .grid em { font-size: 0.75rem; }
+  #binds .foot { min-height: 2.125rem; margin: 0; gap: 0.75rem; font-size: 0.75rem; line-height: 1.2; }
+  #binds .foot button { min-height: 2.125rem; }
   /* Pause */
-  #pause { display: flex; flex-direction: column; }
-  #pause h1 { font-size: 3.5rem; margin: 1rem 0 0.75rem -0.1875rem; }
-  #pause .play { height: 3.75rem; }
-  #pauseLap, #pauseCar { position: relative; right: auto; top: auto; width: auto; height: auto; gap: 1rem; padding: 1.25rem 1.5rem; }
-  #pauseLap > b { font-size: 4rem; }
-  #pauseBand { position: relative; flex: none; height: 11.25rem; }
-  #pauseBand svg { top: 0.875rem; height: 7.5rem; }
+  #pause h1, #pause .list h1 { grid-column: 1 / -1; margin: 0 0 0.25rem 0.5rem; font-size: 2.5rem; line-height: 1; }
+  #pause .play b { font-size: 1.5rem; }
+  #pauseLap, #pauseCar { position: static; width: auto; height: auto; padding: 0.625rem 1rem; gap: 0.25rem; min-width: 0; min-height: 0; }
+  #pauseLap .cap, #pauseCar :is(.cap, .sub, dt), #pauseLap thead { font-size: 0.75rem; line-height: 1.25; }
+  #pauseLap > b { font-size: 2.75rem; }
+  #pauseLap table { font-size: 0.875rem; }
+  #pauseLap :is(td, th) { padding: 0.1875rem 0; }
+  #pauseCar b { font-size: 2.5rem; }
+  #pauseCar .split > div { gap: 0; }
+  #pauseCar dl { gap: 0.25rem 0.75rem; }
+  #pauseCar dd { font-size: 0.875rem; line-height: 1.2; }
+  #pShape { width: 2.125rem; height: 3.75rem; }
+  #pauseBand { position: relative; height: auto; min-height: 0; }
+  #pauseBand svg { top: 0.25rem; height: calc(100% - 1.75rem); }
+  #pauseHead { bottom: 1.5625rem; }
+  #pauseBand p { left: 1rem; right: 1rem; bottom: 0.3125rem; font-size: 0.75rem; }
 }
-@media (max-width: 640px) {
+/* À l'horizontale : les colonnes de l'ordinateur, resserrées. */
+@media (orientation: landscape) and (max-width: 1199px), (orientation: landscape) and (max-height: 520px) {
+  html:not([data-screen='drive']) { font-size: clamp(15px, min(2vw, var(--vh) * 5.1), 24px); }
+  #homeNav { flex: 1 1 0; min-height: 0; max-height: 22.5rem; width: min(58%, 30rem); padding: 0 0 0.375rem 1rem; grid-template-rows: 1.4fr repeat(4, 1fr); }
+  #homeBand { flex: none; height: clamp(3.25rem, var(--vh) * 19, 7.5rem); margin-top: auto; }
+  #home::after { background: linear-gradient(90deg, rgba(10, 7, 16, 0.86) 0%, rgba(10, 7, 16, 0.74) 50%, rgba(10, 7, 16, 0) 72%); }
+  #garage { grid-template: minmax(0, 1fr) minmax(5.75rem, 0.32fr) / 9.25rem minmax(0, 1fr) 11rem; }
+  #inner #garage > #cars { grid-area: 1 / 1; }
+  #inner #garage > #custom { grid-area: 1 / 3; }
+  #cars, #custom { padding: 0 0 0.375rem 1rem; }
+  #custom { padding: 0 1rem 0.375rem 0; }
+  #inner #garage > #orbit, #inner #garage > #orbitRange { grid-area: 1 / 2; }
+  #inner #garage > #orbit { margin: -0.25rem 0 1.5rem; }
+  #facts { grid-area: 2 / 1 / 3 / 4; grid-template-columns: 0.95fr 1.05fr 0.95fr 1.3fr; }
+  #inner #garage > #garageTitle { left: 9.25rem; right: 11rem; top: 0; font-size: min(8.5rem, calc((100vw - 20.625rem) / 3.5)); line-height: 1; }
+  #inner #garage > #garageBand { bottom: calc(max(5.75rem, 24.3%) + 0.25rem); height: 26%; }
+  #circuits { grid-template: auto auto auto minmax(2.625rem, 0.5fr) minmax(5rem, 1fr) / repeat(4, minmax(0, 1fr)); gap: 0; }
+  #inner #circuits > h1 { grid-area: 1 / 1 / 2 / 3; }
+  #circuitFacts { grid-area: 2 / 1 / 3 / 3; margin: 0.375rem 0 !important; }
+  #modes { grid-area: 3 / 1 / 4 / 3; padding-bottom: 0.5rem; }
+  #inner #circuits > #circuitMap { grid-area: 1 / 3 / 4 / 5; height: 0; min-height: 100%; }
+  #relief { grid-area: 4 / 1 / 5 / 5; }
+  #lights { grid-area: 5 / 1 / 6 / 4; }
+  #drive { grid-area: 5 / 4 / 6 / 5; margin-left: 0.25rem !important; }
+  #settings { grid-template: minmax(0, 1fr) / 9rem minmax(0, 1fr) clamp(8.75rem, 23%, 14.375rem); }
+  #setTabs button { max-height: 3.75rem; }
+  .row { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.2fr) 2.875rem; }
+  #setRows.many { grid-template-columns: 1fr 1fr; column-gap: 1.5rem; }
+  #setRows.many .row { grid-template-columns: minmax(0, 1fr) auto; align-content: center; }
+  #setRows.many :is(.row input, .opts) { grid-column: 1 / 3; grid-row: 2; }
+  #controls { grid-template: 2.5rem minmax(0, 1fr) / 16.375rem minmax(0, 1fr); }
+  #live { grid-area: 1 / 1 / 3 / 2; }
+  #devTabs { grid-area: 1 / 2; }
+  #binds { grid-area: 2 / 2; }
+  #binds .grid { grid-template-columns: repeat(auto-fit, minmax(9.125rem, 1fr)); }
+  #liveDeg { right: 0.75rem; }
+  #shifter { left: 9.875rem; top: 0.75rem; }
+  #livePedals { left: 9.875rem; right: 0.75rem; top: 4.375rem; }
+  #calibBox { left: 1rem; right: 0.75rem; bottom: 0.625rem; }
+  #pause { display: grid; grid-template: minmax(0, 1fr) minmax(3rem, 0.28fr) / minmax(0, 0.9fr) minmax(0, 1.1fr) minmax(0, 0.95fr); }
+  #pause .list { top: 0; padding: 0.625rem 0.75rem 0.5rem 0.5rem; grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1.2fr) repeat(4, minmax(0, 1fr)); }
+  #pauseLap { margin: 0.625rem 0.25rem 0.625rem 0; }
+  #pauseCar { margin: 0.625rem 1rem 0.625rem 0; }
+  #pauseBand { grid-column: 1 / 4; }
+}
+/* Téléphones courts et étroits. */
+@media (orientation: landscape) and (max-width: 780px) {
+  .list button { font-size: 0.8438rem; padding: 0 0.5rem; }
+  #drive b { font-size: 1.8125rem; }
+  #drive svg { width: 1.5rem; height: 1.5rem; }
+}
+/* Dix-huit touches de clavier sur un écran court : toute la place, pour garder de vraies cibles. */
+@media (orientation: landscape) and (max-width: 780px), (orientation: landscape) and (max-height: 345px), (orientation: portrait) and (max-height: 640px) {
+  #controls[data-tab='1'] > #live { display: none; }
+  #controls[data-tab='1'] > :is(#devTabs, #binds) { grid-column: 1 / -1; }
+}
+/* À la verticale : les mêmes blocs, les uns sous les autres. */
+@media (orientation: portrait) and (max-width: 1199px) {
+  html:not([data-screen='drive']) { font-size: clamp(14.5px, min(4.2vw, var(--vh) * 2.5), 26px); }
+  #inner .bar { flex-wrap: wrap; padding-bottom: 0; gap: 0 0.5rem; }
   .tabs { order: 3; width: 100%; }
-  .tabs button { flex: 1; padding: 0 0.25rem; text-align: center; font-size: 0.875rem; }
-  #homeBand { flex-direction: column; height: auto; }
-  #homeBand .wave { flex: none; height: 6.875rem; }
-  #homeBand .tile { width: auto; gap: 0.5rem; }
-  .chips span { padding: 0 0.625rem; font-size: 0.8125rem; height: 2.75rem; }
-  .chips span#chipDevice { display: none; }
-  .row { grid-template-columns: 1fr 4.75rem; padding: 0.5rem 0; max-height: none; flex: none; }
-  .row input { grid-column: 1 / 3; grid-row: 2; }
-  .opts { grid-column: 1 / 3; }
-  #live { height: 51.25rem; }
-  #liveSide { right: auto; left: 1.5rem; top: 25rem; bottom: 6.25rem; }
-  #binds .grid { grid-template-columns: 1fr; }
-  #lights { grid-template-columns: 1fr; }
+  .tabs button { flex: 1 1 auto; padding: 0 0.25rem; text-align: center; }
+  #home::after { background: linear-gradient(0deg, rgba(10, 7, 16, 0.92) 0%, rgba(10, 7, 16, 0.8) 48%, rgba(10, 7, 16, 0) 72%), linear-gradient(180deg, rgba(10, 7, 16, 0.72) 0%, rgba(10, 7, 16, 0.6) 8%, rgba(10, 7, 16, 0) 22%); }
+  #homeNav { margin-top: auto; padding: 0 1rem 0.625rem; grid-template-rows: 3.75rem; grid-auto-rows: 2.875rem; }
+  #homeBand { flex: none; height: 5.25rem; }
+  #homeBand .tile { width: 11.5rem; padding: 0.375rem 0.75rem; }
+  #homeBand svg { height: calc(100% - 2.5625rem); }
+  #homeBand p span, #homeBand p span:first-child { padding-left: 0.75rem; }
+  #garage { grid-template: minmax(0, 1fr) auto auto auto / minmax(0, 1fr); }
+  #inner #garage > #orbit, #inner #garage > #orbitRange { grid-area: 1 / 1; }
+  #inner #garage > #orbit { margin: 1.875rem 0.75rem 2.5rem; }
+  #inner #garage > #garageTitle { top: 0.375rem; font-size: 25vw; line-height: 0.95; }
+  #inner #garage > #garageBand { top: 5.625rem; height: 5.625rem; }
+  #cars, #custom { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding: 0 1rem 0.5rem; background: var(--lav-1); z-index: 1; }
+  #cars .cap2, #custom > .cap2, #paints { grid-column: 1 / -1; }
+  #cars .slot { padding: 0 0.5rem; }
+  #custom .slot { flex-direction: column; justify-content: center; align-items: flex-start; min-height: 2.25rem; padding: 0 0.5rem; line-height: 1.2; }
+  #facts { grid-template-columns: 0.42fr 0.58fr; grid-auto-rows: 5.375rem; }
+  #facts .tile, #facts .tile:first-child, #facts .tile:last-child { padding: 0.4375rem 0.5rem 0.4375rem 0.75rem; }
+  #circuits { grid-template: auto auto auto minmax(0, 1.6fr) minmax(3rem, 0.6fr) 5.5rem 4.75rem / minmax(0, 1fr); }
+  #inner #circuits > h1 { padding-top: 0.5rem; }
+  #circuitFacts { margin: 0.375rem 0 0.5rem !important; }
+  #modes button { flex: 1; text-align: center; }
+  #inner #circuits > #circuitMap { padding: 0.375rem 1rem; }
+  #settings { grid-template: auto minmax(0, calc(var(--n, 6) * 3.375rem)) minmax(9.375rem, 1fr) / minmax(0, 1fr); }
+  #setTabs { display: grid; grid-template-columns: repeat(3, 1fr); }
+  #setTabs button { padding: 0 0.375rem; text-align: center; font-size: 0.8125rem; }
+  #setTabs .reset { grid-column: 1 / -1; min-height: 2rem; }
+  .row { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr) 2.875rem; }
+  .row > span:first-child { font-size: 0.8125rem; }
+  .opts button { padding: 0 0.125rem; font-size: 0.7812rem; }
+  .chips span { padding: 0 0.625rem; gap: 0.4375rem; font-size: 0.75rem; }
+  #binds .foot span { text-wrap: balance; }
+  #setView .acts { grid-auto-flow: column; grid-auto-columns: 1fr; }
+  #setView .share { flex: none; }
+  #controls { grid-template: 2.5rem minmax(0, 1fr) 12.25rem / minmax(0, 1fr); }
+  #devTabs button { flex: 1; padding: 0 0.25rem; text-align: center; }
+  #inner #controls > #live { order: 3; }
+  #binds .grid { grid-template-columns: 1fr 1fr; }
+  #liveDeg { width: 8.5rem; }
+  #shifter { left: 10.25rem; top: 0.875rem; }
+  #livePedals { left: 16.75rem; right: 1rem; top: 0.75rem; }
+  #calibBox { left: 10.25rem; right: 1rem; top: 5.25rem; bottom: 0.75rem; justify-content: space-between; }
+  #pause { display: grid; grid-template: auto auto auto minmax(4rem, 1fr) / minmax(0, 1fr); }
+  #pause .list { padding: 0.5rem 1rem; grid-template-rows: auto 3rem; grid-auto-rows: 2.625rem; }
+  #pauseLap, #pauseCar { margin: 0 1rem 0.25rem; padding: 0.5rem 1rem; gap: 0.25rem; min-height: auto; }
+  #pauseBand { margin-top: 0.25rem; }
+}
+@media (orientation: portrait) and (max-height: 640px) { #controls[data-tab='1'] { grid-template-rows: 2.5rem minmax(0, 1fr) 0; } }
+
+/* --- Contraste forcé (Windows) : l'état des boutons et les jauges gardent leurs couleurs ------------------------------- */
+@media (forced-colors: active) {
+  .black, .solid, .lav, .wave, [aria-pressed], [aria-selected], [aria-checked], [aria-current], #paints button, .ticks, .gauge, .ticks i, .gauge i, input[type='range'], .tpedal, #gates .on { forced-color-adjust: none; }
 }
 
 /* --- Animations ---------------------------------------------------------------------------------------------------------- */

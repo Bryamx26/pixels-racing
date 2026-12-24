@@ -7,12 +7,12 @@ import type { Game, Screen } from '../game';
 
 type WheelButton = 'shiftUpButton' | 'shiftDownButton' | 'handbrakeButton' | 'cameraButton' | 'resetButton' | 'starterButton' | 'pauseButton';
 const WHEEL: [WheelButton, string][] = [
-  ['shiftUpButton', 'Rapport +'], ['shiftDownButton', 'Rapport −'], ['handbrakeButton', 'Frein à main'], ['cameraButton', 'Caméra'],
+  ['shiftUpButton', 'Rapport\u00a0+'], ['shiftDownButton', 'Rapport\u00a0−'], ['handbrakeButton', 'Frein à main'], ['cameraButton', 'Caméra'],
   ['resetButton', 'Remise en piste'], ['starterButton', 'Démarreur'], ['pauseButton', 'Pause'],
 ];
 const PAD: [PadAction, string][] = [
-  ['throttle', 'Accélérer'], ['brake', 'Freiner'], ['handbrake', 'Frein à main'], ['clutch', 'Embrayage'], ['shiftUp', 'Rapport +'],
-  ['shiftDown', 'Rapport −'], ['camera', 'Caméra'], ['reset', 'Remise en piste'], ['pause', 'Pause'],
+  ['throttle', 'Accélérer'], ['brake', 'Freiner'], ['handbrake', 'Frein à main'], ['clutch', 'Embrayage'], ['shiftUp', 'Rapport\u00a0+'],
+  ['shiftDown', 'Rapport\u00a0−'], ['camera', 'Caméra'], ['reset', 'Remise en piste'], ['pause', 'Pause'],
 ];
 const TABS = ['Volant', 'Clavier', 'Manette', 'Tactile'] as const;
 /** Place des rapports sur la grille du levier. */
@@ -35,6 +35,8 @@ export function controlsScreen(game: Game): Screen & { calibrate(): void } {
       message = '';
       render();
     };
+    b.id = `devTab${i}`;
+    b.setAttribute('aria-controls', 'binds');
     $('devTabs').append(b);
     return b;
   });
@@ -76,6 +78,7 @@ export function controlsScreen(game: Game): Screen & { calibrate(): void } {
   function render(): void {
     stop();
     tabs.forEach((b, i) => b.setAttribute('aria-selected', String(i === tab)));
+    $('controls').dataset.tab = String(tab);
     const all = lines(), grid = document.createElement('div'), foot = document.createElement('div');
     grid.className = 'grid';
     grid.style.setProperty('--rows', String(Math.ceil(all.length / 2)));
@@ -117,6 +120,7 @@ export function controlsScreen(game: Game): Screen & { calibrate(): void } {
       };
       foot.append(b);
     }
+    $('binds').setAttribute('aria-labelledby', `devTab${tab}`);
     $('binds').replaceChildren(grid, foot);
   }
 
@@ -162,6 +166,8 @@ export function controlsScreen(game: Game): Screen & { calibrate(): void } {
 
   // --- Calibrage (les étapes existantes) ---
   function begin(): void {
+    tab = 0;
+    render();
     $('calibStart').hidden = true;
     nav.mute = true;
     calibrate(

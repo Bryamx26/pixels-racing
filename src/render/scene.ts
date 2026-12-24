@@ -313,7 +313,9 @@ export class GameScene {
     // Écran étroit : on recule pour garder la voiture entière.
     const back = Math.max(1, 1.55 / cam.aspect);
     cam.position.set(5.4 * back + sway * 0.12, 0.6 + lift * 0.05, (-2.4 + sway * 0.3) * back).applyQuaternion(this.q).add(this.origin);
-    this.v2.set(0.3, 0.78, cam.aspect < 1.2 ? 0 : 1.6).applyQuaternion(this.q).add(this.origin);
+    // Téléphone : le menu prend la moitié gauche (ou le bas à la verticale), la voiture se décale d'autant.
+    const small = innerHeight <= 520 && cam.aspect > 1.2, tall = cam.aspect < 1;
+    this.v2.set(0.3, tall ? 0.78 - 1.15 * back * cam.aspect ** 0.5 : 0.78, cam.aspect < 1.2 ? 0 : small ? 2.6 : 1.6).applyQuaternion(this.q).add(this.origin);
     cam.up.set(0, 1, 0);
     cam.lookAt(this.v2);
     cam.fov = 36;

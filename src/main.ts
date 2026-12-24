@@ -125,17 +125,24 @@ let session: { car: VehicleState; lap: object } | null = null;
 
 function begin(prepare: () => void): void {
   sound.unlock();
-  if (touch.wanted && innerHeight > innerWidth && !document.fullscreenElement) {
+  if (touch.wanted && innerHeight > innerWidth) {
     // En portrait : le verrouillage à l'horizontale est asynchrone, on attend qu'il ait agi.
     void enterMobile().then(() => {
       if (innerHeight <= innerWidth) return launch(prepare);
       $('rotate').hidden = false;
+      $('rotateBack').focus();
       const turned = () => {
         if (innerHeight > innerWidth) return;
         removeEventListener('resize', turned);
         launch(prepare);
       };
       addEventListener('resize', turned);
+      // Téléphone fixé à la verticale : on peut toujours revenir au menu.
+      $('rotateBack').onclick = () => {
+        removeEventListener('resize', turned);
+        $('rotate').hidden = true;
+        $(nav.screen).focus();
+      };
     });
     return;
   }
