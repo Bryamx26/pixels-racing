@@ -114,6 +114,11 @@ aucun programme à installer. Boucle à 250 Hz, indépendante de l'affichage.
 Une surface peut régler son grain avec le champ `ffb` de `SURFACES`
 (`src/physics/surfaceFfb.ts`) ; ses vraies vibrations viennent de son relief.
 
+Si le volant ne transmet rien : **Paramètres → Retour de force → Tester le moteur**, qui dit s'il
+reçoit les ordres et s'il bouge. Quand G HUB n'est pas ouvert, un G29 dont le bouton est sur PS4 (ou
+PS3) reste dans un mode qui ignore les forces ; le jeu l'en sort à la connexion, et il faut alors
+cliquer une seconde fois sur **Connecter**. S'il refuse, mettre le bouton du volant sur PS3.
+
 Limites : Chrome ou Edge sur ordinateur ; G29, G27, G25, Driving Force et G923 PlayStation (pas
 les G920 et G923 Xbox, qui parlent un autre protocole) ; le moteur d'un G29 (environ 2 N·m, 256
 niveaux) est plus faible qu'une vraie direction, d'où le gain et la compression.

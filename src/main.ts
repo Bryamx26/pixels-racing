@@ -227,8 +227,19 @@ const game: Game = {
     // Premier départ avec un volant : on propose tout de suite de connecter le retour de force.
     if (!askedFfb && settings.wheel.enabled && WheelFfb.supported && !ffb.connected && pads().some(isWheelPad)) {
       askedFfb = true;
-      await ffb.connect();
-      if (ffb.connected && !settings.ffbChecked) await detect();
+      const refused = await ffb.connect();
+      let trouble = refused;
+      if (ffb.connected && !settings.ffbChecked) {
+        const msg = await detect();
+        if (!settings.ffbChecked) trouble = msg;
+      }
+      // Rien n'arrive au volant : on le dit avant de rouler, au lieu de partir sans force.
+      if (trouble) {
+        nav.go('settings');
+        $('setTab1').click();
+        hud.toast(`${trouble} Pour jouer sans retour de force, clique encore sur Conduire.`, 12);
+        return;
+      }
     }
     begin(() => {
       session = null;
@@ -242,6 +253,7 @@ const game: Game = {
   },
   paused: () => session !== null,
   detect,
+  testMotor: () => ffb.test(readWheel),
   def,
   change(p: { car?: CarId; event?: CircuitId }) {
     if ((p.car ?? settings.car) === settings.car && (p.event ?? settings.event) === settings.event) return;
@@ -255,16 +267,19 @@ const game: Game = {
   },
 };
 
+/** Angle du volant (degrés, + = droite), lu hors conduite. */
+function readWheel(): number {
+  controls.read(0.02, 0, 1, 1, 0);
+  return controls.wheelDeg;
+}
+
 /** Cherche de quel côté pousse le moteur (volant lâché une seconde) et retient le réglage. */
 async function detect(): Promise<string> {
   const el = $('notice');
   el.hidden = false;
   el.textContent = 'Lâche le volant une seconde : il va bouger un peu, le jeu vérifie le sens du moteur.';
   await new Promise((r) => setTimeout(r, 1200));
-  const msg = await ffb.detect(() => {
-    controls.read(0.02, 0, 1, 1, 0);
-    return controls.wheelDeg;
-  });
+  const msg = await ffb.detect(readWheel);
   settings.ffbInvert = ffb.invert;
   settings.ffbChecked = !msg.startsWith('Le volant');
   apply();
@@ -388,8 +403,9 @@ addEventListener('gamepaddisconnected', devices);
 function wheelNotice(): void {
   const wheel = settings.wheel.enabled && pads().some(isWheelPad);
   const el = $('notice');
-  el.hidden = !wheel || ffb.connected;
-  el.textContent = WheelFfb.supported
+  el.hidden = !wheel || (ffb.connected && !ffb.problem);
+  if (ffb.problem) el.textContent = ffb.problem;
+  else el.textContent = WheelFfb.supported
     ? 'Retour de force non connecté : ton volant est recentré par son ressort interne. Paramètres, Retour de force, Connecter.'
     : 'Ce navigateur ne pilote pas le retour de force : ton volant garde son ressort interne. Utilise Chrome ou Edge sur ordinateur.';
 }

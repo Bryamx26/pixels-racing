@@ -38,6 +38,8 @@ export interface Game {
   paused(): boolean;
   /** Cherche de quel côté pousse le moteur du volant ; renvoie le résultat en clair. */
   detect(): Promise<string>;
+  /** Fait pousser le moteur du volant et dit s'il répond. */
+  testMotor(): Promise<string>;
   /** Voiture en jeu. */
   def: CarDef;
   /** Change de voiture ou d'épreuve (la page se recharge sur le même écran). */

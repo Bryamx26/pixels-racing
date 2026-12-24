@@ -83,7 +83,7 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
         s.ffbInvert = false;
       },
       curve: () => ({
-        text: note || (!WheelFfb.supported ? 'Le retour de force demande Chrome ou Edge sur ordinateur.' : game.ffb.connected ? `Connecté : ${game.ffb.name}. Dans G HUB, coupe le ressort de centrage.` : 'Non connecté. Le volant marche sans, mais il est bien meilleur avec.'),
+        text: note || (!WheelFfb.supported ? 'Le retour de force demande Chrome ou Edge sur ordinateur.' : game.ffb.problem ? game.ffb.problem : game.ffb.connected ? `Connecté : ${game.ffb.name} (mode ${game.ffb.mode}, ${num(game.ffb.sent)} ordres reçus, ${num(game.ffb.failed)} refusés).` : 'Non connecté. Le volant marche sans, mais il est bien meilleur avec.'),
         f: (x) => Math.min(s.ffb.maxForce, softClip(sensitive((x * 12) / FULL_NM, s.ffb.sensitivity) * s.ffb.strength)),
         x0: '0 N·m',
         x1: '12 N·m au volant de la voiture',
@@ -95,6 +95,15 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
           label: game.ffb.connected ? 'Reconnecter le volant' : 'Connecter le retour de force',
           async run() {
             note = (await game.ffb.connect()) ?? '';
+            aside();
+          },
+        },
+        {
+          label: 'Tester le moteur',
+          async run() {
+            note = 'Tiens le volant sans forcer : il doit pousser à droite, puis à gauche.';
+            aside();
+            note = await game.testMotor();
             aside();
           },
         },

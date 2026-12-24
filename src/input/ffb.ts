@@ -17,6 +17,7 @@ interface HidDevice {
   vendorId: number;
   productId: number;
   productName: string;
+  collections?: { outputReports?: { reportId?: number }[] }[];
   open(): Promise<void>;
   close(): Promise<void>;
   sendReport(reportId: number, data: BufferSource): Promise<void>;
@@ -24,21 +25,40 @@ interface HidDevice {
 interface Hid {
   requestDevice(o: { filters: { vendorId: number; productId?: number }[] }): Promise<HidDevice[]>;
   getDevices(): Promise<HidDevice[]>;
-  addEventListener(type: 'disconnect', cb: (e: Event & { device: HidDevice }) => void): void;
+  addEventListener(type: 'connect' | 'disconnect', cb: (e: Event & { device: HidDevice }) => void): void;
 }
 
 const LOGITECH = 0x046d;
 /** Volants qui comprennent le protocole classique (pas le G920/G923 Xbox, en HID++). */
 const CLASSIC = new Set([
   0xc24f, // G29 (PC / PS4)
-  0xc260, // G29 (mode PS4)
-  0xc266, 0xc267, // G923 PlayStation
+  0xc266, // G923 PlayStation
   0xc29b, // G27
   0xc299, // G25
   0xc29a, // Driving Force GT
   0xc298, // Driving Force Pro
   0xc294, // Driving Force / mode compatible
 ]);
+
+/**
+ * Modes où le volant tourne et répond comme une manette, mais IGNORE les forces du protocole
+ * classique. Un G29 y reste tant que rien ne l'en sort ; G HUB le fait quand il est ouvert, sinon
+ * c'est à nous. Il disparaît alors une seconde et revient sous son vrai numéro (0xc24f).
+ */
+const LOCKED = new Map<number, { report: number; cmds: number[][] }>([
+  [0xc260, { report: 0x30, cmds: [[0xf8, 0x09, 0x05, 0x01, 0x01, 0, 0]] }], // G29, bouton sur PS4
+  [0xc267, { report: 0x30, cmds: [[0xf8, 0x09, 0x07, 0x01, 0x01, 0, 0]] }], // G923, bouton sur PS4
+  [0xc294, { report: 0, cmds: [[0xf8, 0x0a, 0, 0, 0, 0, 0], [0xf8, 0x09, 0x05, 0x01, 0x01, 0, 0]] }], // bouton sur PS3
+]);
+const usable = (d: HidDevice) => d.vendorId === LOGITECH && (CLASSIC.has(d.productId) || LOCKED.has(d.productId));
+/** Sous Windows, un volant apparaît en plusieurs morceaux : seul celui qui a des sorties convient. */
+const writable = (d: HidDevice) => !d.collections || d.collections.some((c) => (c.outputReports?.length ?? 0) > 0);
+/** Le meilleur candidat : une sortie d'abord, puis le mode complet plutôt qu'un mode bridé. */
+function best(list: HidDevice[]): HidDevice | undefined {
+  const score = (d: HidDevice) => (writable(d) ? 2 : 0) + (LOCKED.has(d.productId) ? 0 : 1);
+  return list.filter(usable).sort((a, b) => score(b) - score(a))[0];
+}
+const SWITCH_BY_HAND = 'Ferme cette page, mets le petit bouton du volant sur PS3, débranche puis rebranche sa prise USB et son alimentation, rouvre le jeu et clique sur Connecter.';
 
 const hid = (): Hid | null => ((navigator as Navigator & { hid?: Hid }).hid ?? null);
 
@@ -59,6 +79,15 @@ export class WheelFfb {
   /** Rotation imposée au volant (degrés), ou null pour laisser celle du pilote Logitech. */
   range: number | null = null;
   onChange: () => void = () => {};
+  /** Ce qui empêche la force d'arriver au volant, en clair ; vide si tout va bien. */
+  problem = '';
+  /** Commandes reçues par le volant et commandes refusées, depuis la connexion. */
+  sent = 0;
+  failed = 0;
+  private failRun = 0;
+  private listening = false;
+  /** Volant sorti du mode PS4 ou PS3 : on attend qu'il revienne. */
+  private switching = false;
 
   static get supported(): boolean {
     return !!hid() && isSecureContext;
@@ -72,17 +101,23 @@ export class WheelFfb {
     return this.dev?.productName ?? '';
   }
 
+  /** Numéro du modèle vu par le navigateur (ex. « c24f » : G29 en mode complet). */
+  get mode(): string {
+    return this.dev ? this.dev.productId.toString(16) : '';
+  }
+
   /** Demande l'accès au volant (doit suivre un clic). */
   async connect(): Promise<string | null> {
     const h = hid();
     if (!h) return 'Ton navigateur ne gère pas le retour de force : utilise Chrome ou Edge sur ordinateur.';
     try {
+      this.listen(h);
       const list = await h.requestDevice({ filters: [{ vendorId: LOGITECH }] });
-      const dev = list.find((d) => CLASSIC.has(d.productId)) ?? list[0];
-      if (!dev) return 'Aucun volant choisi.';
+      const dev = best(list) ?? list[0];
+      if (!dev) return 'Aucun volant choisi : dans la petite fenêtre de Chrome, clique sur le G29, puis sur Connexion.';
       return await this.open(dev);
     } catch (e) {
-      return `Connexion refusée : ${(e as Error).message}`;
+      return `Connexion refusée : ${(e as Error).message}. Ferme les autres jeux et onglets qui utilisent le volant, puis réessaie.`;
     }
   }
 
@@ -91,28 +126,84 @@ export class WheelFfb {
     const h = hid();
     if (!h) return;
     try {
-      const dev = (await h.getDevices()).find((d) => d.vendorId === LOGITECH && CLASSIC.has(d.productId));
+      this.listen(h);
+      const dev = best(await h.getDevices());
       if (dev) await this.open(dev);
-      h.addEventListener('disconnect', (e) => {
-        if (e.device === this.dev) {
-          this.dev = null;
-          this.onChange();
-        }
-      });
     } catch {
       /* pas de retour de force : le jeu marche sans */
     }
   }
 
+  private listen(h: Hid): void {
+    if (this.listening) return;
+    this.listening = true;
+    h.addEventListener('disconnect', (e) => {
+      if (e.device !== this.dev) return;
+      this.dev = null;
+      this.queue = [];
+      this.onChange();
+    });
+    // Volant rebranché, ou revenu après un changement de mode : on le reprend sans clic.
+    h.addEventListener('connect', (e) => {
+      if (this.dev || this.switching || !usable(e.device) || !writable(e.device)) return;
+      void this.open(e.device).catch(() => {});
+    });
+  }
+
+  /**
+   * Sort le volant d'un mode qui ignore les forces. Renvoie vrai s'il a quitté ce mode : il
+   * revient alors comme un nouvel appareil, que le navigateur peut demander d'autoriser.
+   */
+  private async unlock(dev: HidDevice): Promise<boolean> {
+    const s = LOCKED.get(dev.productId)!;
+    let gone = false;
+    hid()!.addEventListener('disconnect', (e) => {
+      if (e.device === dev) gone = true;
+    });
+    this.switching = true;
+    try {
+      for (const c of s.cmds) await dev.sendReport(s.report, new Uint8Array(c));
+    } catch {
+      /* il a pu partir avant de répondre : on regarde ce qu'il fait */
+    }
+    for (let i = 0; i < 30 && !gone; i++) await new Promise((r) => setTimeout(r, 100));
+    this.switching = false;
+    return gone;
+  }
+
   private async open(dev: HidDevice): Promise<string | null> {
+    const back = await this.prepare(dev);
+    this.problem = back ?? '';
+    this.onChange();
+    return back;
+  }
+
+  private async prepare(dev: HidDevice): Promise<string | null> {
+    if (LOCKED.has(dev.productId)) {
+      if (!dev.opened) await dev.open();
+      if (await this.unlock(dev)) {
+        // Déjà autorisé une fois sous son vrai numéro : on le retrouve sans rien demander.
+        for (let i = 0; i < 40; i++) {
+          const real = (await hid()!.getDevices()).find((d) => usable(d) && writable(d) && !LOCKED.has(d.productId));
+          if (real) return this.prepare(real);
+          await new Promise((r) => setTimeout(r, 100));
+        }
+        return 'Ton volant vient de passer en mode PC. Clique encore une fois sur Connecter et choisis-le de nouveau.';
+      }
+      if (!CLASSIC.has(dev.productId)) {
+        await dev.close().catch(() => {});
+        return `Ton volant est resté en mode PS4 : dans ce mode, il ignore les forces. ${SWITCH_BY_HAND}`;
+      }
+    }
     if (!CLASSIC.has(dev.productId)) return `${dev.productName} n'utilise pas le protocole des G29/G27 : retour de force indisponible.`;
+    if (!writable(dev)) return `${dev.productName} : cette partie du volant ne reçoit pas de force. Clique sur Connecter et choisis l'autre ligne « G29 ».`;
     if (!dev.opened) await dev.open();
     this.dev = dev;
+    this.sent = this.failed = this.failRun = 0;
     this.lastForce = this.lastLeds = -1;
     this.springOff();
     this.stop();
     if (this.range) this.setRange(this.range);
-    this.onChange();
     return null;
   }
 
@@ -193,6 +284,35 @@ export class WheelFfb {
   }
 
   /**
+   * Essai du moteur : pousse nettement à droite puis à gauche, volant tenu souplement, et dit si
+   * le volant a reçu les ordres et s'il a bougé. Ne dépend ni de la voiture ni des réglages.
+   */
+  async test(angle: () => number): Promise<string> {
+    if (!this.connected) return this.problem || "Connecte d'abord le retour de force.";
+    this.detecting = true;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    const ok = this.sent, bad = this.failed, a0 = angle();
+    let moved = 0;
+    this.springOff();
+    for (const side of [1, -1]) {
+      for (let i = 0; i < 25; i++) {
+        // Montée en 0,1 s, et arrêt si le volant part trop loin.
+        const far = Math.abs(angle() - a0) > 60;
+        this.raw(far ? 0 : side * 0.5 * Math.min(1, (i + 1) / 5));
+        await wait(20);
+        moved = Math.max(moved, Math.abs(angle() - a0));
+      }
+      this.raw(0);
+      await wait(200);
+    }
+    this.detecting = false;
+    this.stop();
+    if (this.failed > bad && this.sent === ok) return `Le volant refuse les ordres (mode ${this.mode}). Ferme G HUB et les autres jeux, débranche et rebranche le volant, puis reconnecte-le.`;
+    if (moved < 3) return `Ordres reçus, mais le volant n'a pas bougé (mode ${this.mode}). Vérifie que son alimentation est branchée au mur. Si tu as senti les poussées, tout va bien.`;
+    return `Le moteur marche : le volant a bougé de ${Math.round(moved)}°.`;
+  }
+
+  /**
    * Un tic de la boucle de force, en conduite.
    * @param torque couple au volant simulé (N·m, + = droite)
    * @param wheelVel vitesse du volant physique (rad/s, + = droite)
@@ -247,9 +367,31 @@ export class WheelFfb {
     while (this.queue.length && this.dev?.opened) {
       const cmd = this.queue.shift()!;
       try {
-        await this.dev.sendReport(0, new Uint8Array(cmd));
+        // Un pilote bloqué ne répond jamais : sans limite de temps, plus aucune force ne partirait.
+        let timer = 0;
+        const late = new Promise<never>((_, no) => (timer = setTimeout(() => no(new Error('délai dépassé')), 500) as unknown as number));
+        await Promise.race([this.dev.sendReport(0, new Uint8Array(cmd)), late]).finally(() => clearTimeout(timer));
+        this.sent++;
+        this.failRun = 0;
+        if (this.problem) {
+          this.problem = '';
+          this.onChange();
+        }
       } catch {
-        this.queue = [];
+        this.failed++;
+        // L'ordre est perdu : la prochaine force doit repartir, même identique.
+        this.lastForce = -1;
+        // Un raté isolé ne compte pas ; une série, si, et le joueur doit le savoir.
+        if (++this.failRun === 20) {
+          this.problem = 'Le volant refuse les forces. Ferme G HUB et les autres jeux, débranche et rebranche le volant, puis reconnecte-le.';
+          this.onChange();
+        }
+        // L'arrêt doit arriver coûte que coûte : le volant ne doit pas rester sous tension.
+        if (cmd[0] === 0x13 && this.failRun < 20 && !this.queue.length) {
+          await new Promise((r) => setTimeout(r, 20));
+          this.queue.push(cmd);
+          continue;
+        }
         break;
       }
     }
