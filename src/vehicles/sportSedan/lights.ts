@@ -82,6 +82,9 @@ export class SedanLights {
     for (const s of this.spots) {
       s.intensity = this.highBeam ? 420 : this.headlights ? 230 : 0;
       s.angle = this.highBeam ? 0.4 : 0.34;
+      // Croisement : faisceau rabattu vers la route ; route : faisceau à l'horizontale, plus loin.
+      s.distance = this.highBeam ? 220 : 160;
+      s.target.position.y = this.highBeam ? s.position.y + 0.5 : 0;
     }
   }
 }
