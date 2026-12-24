@@ -1,15 +1,20 @@
 import { G29_DEFAULT, type WheelConfig } from '../input/controls';
+import { DEFAULT_TUNING, type FfbTuning } from '../input/ffbSignal';
+import type { Ambiance, Quality } from '../render/scene';
 import { DEFAULT_ASSISTS, type Assists } from '../physics/vehicle';
 
 /** Réglages du joueur, gardés dans le navigateur. */
 export interface Settings {
   assists: Assists;
   wheel: WheelConfig;
-  ffbStrength: number;
+  ffb: FfbTuning;
   ffbInvert: boolean;
+  /** Sens du moteur déjà vérifié sur ce volant. */
+  ffbChecked: boolean;
   fov: number;
   resolution: number;
-  shadows: boolean;
+  quality: Quality;
+  ambiance: Ambiance;
   volume: number;
 }
 
@@ -19,11 +24,13 @@ export function defaultSettings(): Settings {
   return {
     assists: { ...DEFAULT_ASSISTS },
     wheel: { ...G29_DEFAULT },
-    ffbStrength: 70,
+    ffb: { ...DEFAULT_TUNING },
     ffbInvert: false,
+    ffbChecked: false,
     fov: 58,
     resolution: 100,
-    shadows: true,
+    quality: 'high',
+    ambiance: 'afternoon',
     volume: 80,
   };
 }
@@ -34,7 +41,7 @@ export function loadSettings(): Settings {
     const raw = localStorage.getItem(KEY);
     if (!raw) return d;
     const s = JSON.parse(raw) as Partial<Settings>;
-    return { ...d, ...s, assists: { ...d.assists, ...s.assists }, wheel: { ...d.wheel, ...s.wheel } };
+    return { ...d, ...s, assists: { ...d.assists, ...s.assists }, wheel: { ...d.wheel, ...s.wheel }, ffb: { ...d.ffb, ...s.ffb } };
   } catch {
     return d;
   }

@@ -121,7 +121,7 @@ function wheelProto(q: Quality): THREE.Group {
  */
 export function createSportSedan(o: SportSedanOptions = {}): SportSedan {
   const q = o.quality ?? 'high';
-  const m = createMaterials({ color: o.color ?? 0x1262f0, metallic: o.metallic ?? true, caliper: o.caliper });
+  const m = createMaterials({ color: o.color ?? 0x0c4fdc, metallic: o.metallic ?? true, caliper: o.caliper });
   // Le cache est construit avec les matériaux de référence : on s'assure qu'ils existent d'abord.
   protoMaterials();
 

@@ -1,11 +1,12 @@
 /**
- * Scène Three.js : rendu, ciel physique, soleil avec ombres qui suivent la voiture,
- * reflets (carte d'environnement tirée du ciel), brume, et caméras de jeu.
+ * Scène Three.js : rendu, ambiances (ciel, soleil, brume, reflets tirés de la vraie scène),
+ * ombres qui suivent la voiture, niveaux de qualité, et caméras de jeu.
  */
 import * as THREE from 'three';
-import { Sky } from 'three/examples/jsm/objects/Sky.js';
 import type { Vehicle } from '../physics/vehicle';
 import { VEHICLE_DATA } from '../vehicles/sportSedan/spec';
+import { PostPipeline } from './post';
+import { SkyBaker, type SkyLook } from './sky';
 
 export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'bumper' | 'far';
 export const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'hood', 'bumper', 'far'];
@@ -17,157 +18,311 @@ export const CAMERA_NAMES: Record<CameraMode, string> = {
   far: 'Poursuite lointaine',
 };
 
+export type Quality = 'low' | 'medium' | 'high' | 'ultra';
+export type Ambiance = 'afternoon' | 'sunset' | 'dusk';
+
+interface QualityLevel {
+  shadow: number;
+  /** Post-traitement (null = rendu direct à l'écran). */
+  post: { samples: number; ao: number; bloom: number } | null;
+  /** Densité maximale de pixels de l'écran. */
+  pixelRatio: number;
+  /** Portée des touffes d'herbe (tronçons de 40 m). */
+  tufts: number;
+  sky: number;
+}
+
+const LEVELS: Record<Quality, QualityLevel> = {
+  low: { shadow: 1024, post: null, pixelRatio: 1, tufts: 0, sky: 512 },
+  medium: { shadow: 2048, post: { samples: 2, ao: 0, bloom: 0.22 }, pixelRatio: 1.25, tufts: 1, sky: 1024 },
+  high: { shadow: 4096, post: { samples: 4, ao: 10, bloom: 0.22 }, pixelRatio: 1.5, tufts: 2, sky: 1024 },
+  ultra: { shadow: 4096, post: { samples: 4, ao: 18, bloom: 0.22 }, pixelRatio: 2, tufts: 3, sky: 2048 },
+};
+
+interface AmbianceLevel extends SkyLook {
+  sun: number;
+  sunColor: number;
+  env: number;
+  exposure: number;
+  /** Densité de la brume (1/m). */
+  fog: number;
+}
+
+const AMBIANCES: Record<Ambiance, AmbianceLevel> = {
+  afternoon: { elevation: 34, azimuth: 215, turbidity: 1.6, rayleigh: 0.9, gain: 0.72, clouds: 0.5, cloudLit: [0.92, 0.95, 1.0], cloudShade: [0.42, 0.47, 0.55], sun: 4.6, sunColor: 0xfff0dc, env: 0.9, exposure: 0.82, fog: 0.00042 },
+  sunset: { elevation: 7, azimuth: 250, turbidity: 6, rayleigh: 2.2, gain: 0.75, clouds: 0.6, cloudLit: [1.0, 0.62, 0.36], cloudShade: [0.26, 0.24, 0.32], sun: 3.4, sunColor: 0xffb06a, env: 1, exposure: 0.95, fog: 0.0006 },
+  dusk: { elevation: 0.6, azimuth: 262, turbidity: 5, rayleigh: 2.6, gain: 0.42, clouds: 0.62, cloudLit: [0.26, 0.17, 0.16], cloudShade: [0.05, 0.06, 0.1], sun: 0.25, sunColor: 0xff9a66, env: 1.3, exposure: 1.7, fog: 0.0008 },
+};
+
 export interface GraphicsOptions {
-  shadows: boolean;
+  quality: Quality;
+  ambiance: Ambiance;
   /** Échelle de résolution (1 = écran). */
   resolution: number;
   cockpitFov: number;
 }
+
+/** Demi-largeur de la zone couverte par les ombres (m), et avance devant la voiture. */
+const SHADOW_HALF = 58, SHADOW_AHEAD = 34;
 
 export class GameScene {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   readonly sun: THREE.DirectionalLight;
-  private sunDir = new THREE.Vector3();
+  private fog = new THREE.FogExp2(0xffffff, 0.0005);
+  private sky: SkyBaker;
+  private skyCube: THREE.WebGLCubeRenderTarget | null = null;
+  private envMap: THREE.WebGLRenderTarget | null = null;
+  private post: PostPipeline | null = null;
+  private contact: THREE.Mesh;
+  /** Objets cachés pendant la prise de vue des reflets (la voiture, ses feux). */
+  readonly dynamic = new Set<THREE.Object3D>();
+  /** Point d'où sont pris les reflets. */
+  readonly probe = new THREE.Vector3(0, 2, 0);
   mode: CameraMode = 'chase';
   /** Regard de côté (−1..1) ou vers l'arrière (2). */
   look = 0;
   private lookSmooth = 0;
-  private camPos = new THREE.Vector3();
-  private camLook = new THREE.Vector3();
+  private yaw = 0;
+  private height = 0;
   private camInit = false;
-  private headOffset = new THREE.Vector3();
-  private prevVel = new THREE.Vector3();
   options: GraphicsOptions;
+  /** Résolution adaptative : baisse l'échelle quand les images prennent trop de temps. */
+  adaptive = true;
+  private scale = 1;
+  private slow = 0;
+  private fast = 0;
+  // Objets de travail : rien n'est alloué pendant la conduite.
+  private q = new THREE.Quaternion();
+  private origin = new THREE.Vector3();
+  private v1 = new THREE.Vector3();
+  private v2 = new THREE.Vector3();
+  private v3 = new THREE.Vector3();
+  private m1 = new THREE.Matrix4();
 
   constructor(canvas: HTMLCanvasElement, options: GraphicsOptions) {
     this.options = options;
-    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: options.quality === 'low', powerPreference: 'high-performance' });
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    this.renderer.toneMappingExposure = 0.9;
-    this.renderer.shadowMap.enabled = options.shadows;
+    this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
-    this.camera = new THREE.PerspectiveCamera(60, 1, 0.05, 4000);
+    this.camera = new THREE.PerspectiveCamera(60, 1, 0.06, 5000);
+    this.sky = new SkyBaker(this.renderer);
+    this.scene.fog = this.fog;
 
-    // Ciel et soleil (fin d'après-midi).
-    const sky = new Sky();
-    sky.scale.setScalar(10000);
-    const u = sky.material.uniforms;
-    u.turbidity.value = 4;
-    u.rayleigh.value = 1.4;
-    u.mieCoefficient.value = 0.004;
-    u.mieDirectionalG.value = 0.85;
-    const elevation = 32, azimuth = 210;
-    this.sunDir.setFromSphericalCoords(1, THREE.MathUtils.degToRad(90 - elevation), THREE.MathUtils.degToRad(azimuth));
-    u.sunPosition.value.copy(this.sunDir);
-    this.scene.add(sky);
-
-    // Reflets : environnement pré-filtré à partir du ciel.
-    const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new THREE.Scene();
-    envScene.add(sky.clone());
-    const ground = new THREE.Mesh(new THREE.CircleGeometry(5000, 16).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ color: 0x3d5a2c }));
-    ground.position.y = -5;
-    envScene.add(ground);
-    this.scene.environment = pmrem.fromScene(envScene, 0.02).texture;
-    this.scene.environmentIntensity = 0.85;
-
-    this.sun = new THREE.DirectionalLight(0xfff1dc, 2.6);
+    this.sun = new THREE.DirectionalLight(0xffffff, 1);
     this.sun.castShadow = true;
-    this.sun.shadow.mapSize.set(2048, 2048);
     const sc = this.sun.shadow.camera;
-    sc.left = sc.bottom = -45;
-    sc.right = sc.top = 45;
+    sc.left = sc.bottom = -SHADOW_HALF;
+    sc.right = sc.top = SHADOW_HALF;
     sc.near = 1;
-    sc.far = 400;
-    this.sun.shadow.bias = -0.0004;
-    this.sun.shadow.normalBias = 0.03;
+    sc.far = 420;
+    this.sun.shadow.bias = -0.0003;
+    this.sun.shadow.normalBias = 0.035;
     this.scene.add(this.sun, this.sun.target);
-    this.scene.add(new THREE.HemisphereLight(0xbcd4ff, 0x4a5a32, 0.55));
-    this.scene.fog = new THREE.Fog(0xb8c8d8, 350, 2600);
-    this.resize();
+    this.contact = this.buildContact();
+    this.dynamic.add(this.contact);
+    this.scene.add(this.contact);
+    this.setQuality(options.quality);
     addEventListener('resize', () => this.resize());
+  }
+
+  /** Taille des touffes d'herbe voulue par la qualité (lue par la boucle de jeu). */
+  get tuftRange(): number {
+    return LEVELS[this.options.quality].tufts;
   }
 
   resize(): void {
     const w = innerWidth, h = innerHeight;
-    this.renderer.setPixelRatio(Math.min(devicePixelRatio, 2) * this.options.resolution);
+    this.renderer.setPixelRatio(Math.min(devicePixelRatio, LEVELS[this.options.quality].pixelRatio) * this.options.resolution * this.scale);
     this.renderer.setSize(w, h, false);
+    const s = this.renderer.getDrawingBufferSize(new THREE.Vector2());
+    this.post?.setSize(s.x, s.y);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
 
-  setShadows(on: boolean): void {
-    this.options.shadows = on;
-    this.renderer.shadowMap.enabled = on;
-    this.scene.traverse((o) => {
-      const m = (o as THREE.Mesh).material as THREE.Material | undefined;
-      if (m) m.needsUpdate = true;
-    });
+  setQuality(q: Quality): void {
+    this.options.quality = q;
+    const l = LEVELS[q];
+    this.sun.shadow.mapSize.set(l.shadow, l.shadow);
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.post?.dispose();
+    this.post = l.post ? new PostPipeline(this.renderer, 4, 4, l.post) : null;
+    this.scale = 1;
+    this.resize();
   }
 
-  /** Place la caméra selon le mode, avec inertie. */
-  updateCamera(car: Vehicle, dt: number): void {
-    this.lookSmooth += (this.look - this.lookSmooth) * Math.min(1, dt * 10);
-    const q = new THREE.Quaternion(car.rot.x, car.rot.y, car.rot.z, car.rot.w);
+  /** Change l'heure : ciel, soleil, brume, exposition et reflets sont recalculés ensemble. */
+  setAmbiance(a: Ambiance): void {
+    this.options.ambiance = a;
+    const l = AMBIANCES[a];
+    const { cube, horizon } = this.sky.bake(l, LEVELS[this.options.quality].sky);
+    this.skyCube?.dispose();
+    this.skyCube = cube;
+    this.scene.background = cube.texture;
+    this.fog.color.copy(horizon);
+    this.fog.density = l.fog;
+    this.sun.color.setHex(l.sunColor);
+    this.sun.intensity = l.sun;
+    this.renderer.toneMappingExposure = l.exposure;
+    this.scene.environmentIntensity = l.env;
+    this.captureEnvironment();
+  }
+
+  /**
+   * Lumière indirecte et reflets : la vraie scène (ciel, piste, arbres, tribunes) photographiée
+   * depuis la grille, d'abord éclairée par le ciel seul, puis par elle-même (un rebond).
+   */
+  private captureEnvironment(): void {
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const hidden = [...this.dynamic].filter((o) => o.visible);
+    const old = this.envMap;
+    this.scene.environment = null;
+    const only = new THREE.Scene();
+    only.background = this.scene.background;
+    let env = pmrem.fromScene(only, 0, 0.1, 5000);
+    this.scene.environment = env.texture;
+    for (const o of hidden) o.visible = false;
+    this.aimSun(this.probe, 1, 0);
+    const real = pmrem.fromScene(this.scene, 0, 0.1, 5000, { position: this.probe });
+    for (const o of hidden) o.visible = true;
+    env.dispose();
+    env = real;
+    this.scene.environment = env.texture;
+    this.envMap = env;
+    old?.dispose();
+    pmrem.dispose();
+  }
+
+  /** Ombre de contact : tache douce sous la caisse, là où la lumière du ciel n'entre pas. */
+  private buildContact(): THREE.Mesh {
+    const S = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(S, S);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const u = Math.abs((x / (S - 1)) * 2 - 1), v = Math.abs((y / (S - 1)) * 2 - 1);
+        const d = Math.hypot(Math.max(0, u - 0.62) / 0.36, Math.max(0, v - 0.5) / 0.46);
+        const k = Math.max(0, 1 - d);
+        img.data[(y * S + x) * 4 + 3] = 255 * k * k * (3 - 2 * k);
+      }
+    g.putImageData(img, 0, 0);
+    const m = new THREE.Mesh(
+      new THREE.PlaneGeometry(5.7, 2.6).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+    );
+    m.name = 'OmbreContact';
+    m.renderOrder = 1;
+    return m;
+  }
+
+  /** Soleil calé sur la grille de la carte d'ombre : les bords d'ombre ne grouillent pas. */
+  private aimSun(p: THREE.Vector3, fx: number, fz: number): void {
+    const dir = this.sky.sunDir;
+    const right = this.v1.set(dir.z, 0, -dir.x).normalize(), up = this.v2.crossVectors(dir, right);
+    const c = this.v3.set(p.x + fx * SHADOW_AHEAD, p.y, p.z + fz * SHADOW_AHEAD);
+    const texel = (SHADOW_HALF * 2) / this.sun.shadow.mapSize.x;
+    const a = c.dot(right), b = c.dot(up);
+    c.addScaledVector(right, Math.round(a / texel) * texel - a).addScaledVector(up, Math.round(b / texel) * texel - b);
+    this.sun.target.position.copy(c);
+    this.sun.position.copy(c).addScaledVector(dir, 200);
+    this.sun.target.updateMatrixWorld();
+  }
+
+  /** Place les ombres (portées et de contact) autour de la voiture. */
+  follow(car: Vehicle): void {
     const o = car.modelOrigin();
-    const origin = new THREE.Vector3(o.x, o.y, o.z);
-    const fwd = new THREE.Vector3(1, 0, 0).applyQuaternion(q);
-    const cams = VEHICLE_DATA.cameras;
-    const inside = this.mode === 'cockpit' || this.mode === 'hood' || this.mode === 'bumper';
-    if (inside) {
-      const p = this.mode === 'cockpit' ? cams.driver : this.mode === 'hood' ? cams.hood : { x: 2.35, y: 0.55, z: 0 };
-      // Tête du pilote : bouge un peu avec les accélérations (dans le repère de la voiture).
-      const v = new THREE.Vector3(car.vel.x, car.vel.y, car.vel.z);
-      const acc = v.clone().sub(this.prevVel).divideScalar(Math.max(dt, 1e-3));
-      this.prevVel.copy(v);
-      const accL = acc.applyQuaternion(q.clone().invert());
-      const k = this.mode === 'cockpit' ? 0.004 : 0.0015;
-      const target = new THREE.Vector3(-accL.x * k, -accL.y * k * 0.5, -accL.z * k).clampLength(0, 0.06);
-      this.headOffset.lerp(target, Math.min(1, dt * 6));
-      const local = new THREE.Vector3(p.x, p.y, p.z).add(this.headOffset);
-      this.camera.position.copy(local.applyQuaternion(q).add(origin));
-      const yaw = this.lookSmooth === 2 || this.look === 2 ? Math.PI : -this.lookSmooth * 1.2;
-      const dir = new THREE.Vector3(Math.cos(yaw), -0.04, Math.sin(yaw)).applyQuaternion(q);
-      this.camera.up.set(0, 1, 0).applyQuaternion(q);
-      this.camera.lookAt(this.camera.position.clone().add(dir));
-      this.camera.fov = this.mode === 'cockpit' ? this.options.cockpitFov : 70;
+    this.origin.set(o.x, o.y, o.z);
+    this.q.set(car.rot.x, car.rot.y, car.rot.z, car.rot.w);
+    const f = this.v1.set(1, 0, 0).applyQuaternion(this.q);
+    const l = Math.hypot(f.x, f.z) || 1;
+    const fx = f.x / l, fz = f.z / l;
+    this.aimSun(this.origin, fx, fz);
+    // Posée à plat sur le sol réel, plus pâle quand la voiture décolle.
+    const g = car.ground.sample(o.x, o.z, o.y + 1);
+    const n = this.v2.set(g.nx, g.ny, g.nz);
+    const t = this.v1.set(fx, -(fx * g.nx + fz * g.nz) / g.ny, fz).normalize();
+    this.m1.makeBasis(t, n, this.v3.crossVectors(t, n));
+    this.contact.quaternion.setFromRotationMatrix(this.m1);
+    this.contact.position.set(o.x, g.y + 0.012, o.z);
+    (this.contact.material as THREE.MeshBasicMaterial).opacity = 0.8 * Math.max(0, 1 - Math.max(0, o.y - g.y - 0.05) * 1.6);
+  }
+
+  /**
+   * Place la caméra. Aucun flottement ajouté : à bord, elle est vissée à la caisse et ne bouge
+   * que par la suspension ; derrière, la distance est fixe et seul le cap est amorti.
+   */
+  updateCamera(car: Vehicle, dt: number): void {
+    this.follow(car);
+    this.lookSmooth += (this.look - this.lookSmooth) * (1 - Math.exp(-dt * 12));
+    const cam = this.camera, origin = this.origin;
+    if (this.mode === 'cockpit' || this.mode === 'hood' || this.mode === 'bumper') {
+      const cams = VEHICLE_DATA.cameras;
+      const p = this.mode === 'cockpit' ? cams.driver : this.mode === 'hood' ? cams.hood : null;
+      this.v1.set(p?.x ?? 2.35, p?.y ?? 0.55, p?.z ?? 0).applyQuaternion(this.q).add(origin);
+      cam.position.copy(this.v1);
+      const yaw = this.look === 2 ? Math.PI : -Math.min(1, this.lookSmooth) * 1.2;
+      this.v2.set(Math.cos(yaw), -0.04, -Math.sin(yaw)).applyQuaternion(this.q).add(cam.position);
+      cam.up.set(0, 1, 0).applyQuaternion(this.q);
+      cam.lookAt(this.v2);
+      cam.fov = this.mode === 'cockpit' ? this.options.cockpitFov : 70;
       this.camInit = false;
     } else {
       const far = this.mode === 'far';
-      const dist = far ? 10 : 6.4, height = far ? 3.2 : 2.0;
-      // Derrière la voiture, à l'horizontale (on suit le cap, pas le roulis).
-      const flat = new THREE.Vector3(fwd.x, 0, fwd.z).normalize();
-      if (this.look === 2) flat.negate();
-      else if (this.lookSmooth) flat.applyAxisAngle(new THREE.Vector3(0, 1, 0), -this.lookSmooth * 1.4);
-      const target = origin.clone().addScaledVector(flat, -dist).add(new THREE.Vector3(0, height, 0));
-      const lookAt = origin.clone().addScaledVector(flat, 2.5).add(new THREE.Vector3(0, 0.9, 0));
+      const dist = far ? 9.6 : 6.3, height = far ? 3 : 1.95;
+      const f = this.v1.set(1, 0, 0).applyQuaternion(this.q);
+      const speed = Math.hypot(car.vel.x, car.vel.z);
+      // Cap visé : entre l'axe de la voiture et sa trajectoire (en glisse, on voit où l'on va).
+      let aim = Math.atan2(f.z, f.x);
+      if (speed > 4 && car.speed > 0) aim += angle(Math.atan2(car.vel.z, car.vel.x) - aim) * 0.35 * Math.min(1, (speed - 4) / 10);
       if (!this.camInit) {
-        this.camPos.copy(target);
-        this.camLook.copy(lookAt);
+        this.yaw = aim;
+        this.height = origin.y;
         this.camInit = true;
       }
-      const k = 1 - Math.exp(-dt * 9);
-      this.camPos.lerp(target, k);
-      this.camLook.lerp(lookAt, 1 - Math.exp(-dt * 16));
-      // Jamais sous le sol.
-      const gy = car.ground.sample(this.camPos.x, this.camPos.z, this.camPos.y + 2).y;
-      if (this.camPos.y < gy + 0.4) this.camPos.y = gy + 0.4;
-      this.camera.position.copy(this.camPos);
-      this.camera.up.set(0, 1, 0);
-      this.camera.lookAt(this.camLook);
-      const speed = car.vel.length();
-      this.camera.fov = 58 + Math.min(12, speed * 0.12);
+      this.yaw += angle(aim - this.yaw) * (1 - Math.exp(-dt * 7));
+      // Les petites secousses verticales restent à la voiture, pas à la caméra.
+      this.height += (origin.y - this.height) * (1 - Math.exp(-dt * 14));
+      const yaw = this.yaw + (this.look === 2 ? Math.PI : Math.min(1, this.lookSmooth) * 1.4);
+      const cx = Math.cos(yaw), cz = Math.sin(yaw);
+      cam.position.set(origin.x - cx * dist, this.height + height, origin.z - cz * dist);
+      const gy = car.ground.sample(cam.position.x, cam.position.z, cam.position.y + 2).y;
+      if (cam.position.y < gy + 0.4) cam.position.y = gy + 0.4;
+      cam.up.set(0, 1, 0);
+      cam.lookAt(this.v2.set(origin.x + cx * 2.5, this.height + 0.9, origin.z + cz * 2.5));
+      cam.fov = 58;
     }
-    this.camera.updateProjectionMatrix();
-    // Ombres centrées sur la voiture.
-    this.sun.target.position.copy(origin);
-    this.sun.position.copy(origin).addScaledVector(this.sunDir, 200);
+    cam.updateProjectionMatrix();
   }
 
-  render(): void {
-    this.renderer.render(this.scene, this.camera);
+  render(dt: number): void {
+    if (this.adaptive) this.adapt(dt);
+    if (this.post) this.post.render(this.scene, this.camera);
+    else this.renderer.render(this.scene, this.camera);
   }
+
+  /** Sous 50 images/s pendant 1,5 s : résolution −12 %. Remonte prudemment si tout va bien. */
+  private adapt(dt: number): void {
+    if (dt <= 0 || dt > 0.09) return;
+    this.slow = dt > 0.02 ? this.slow + dt : Math.max(0, this.slow - dt * 2);
+    this.fast = dt < 0.0175 ? this.fast + dt : 0;
+    if (this.slow > 1.5 && this.scale > 0.5) this.rescale(Math.max(0.5, this.scale * 0.88));
+    else if (this.fast > 20 && this.scale < 1) this.rescale(Math.min(1, this.scale * 1.08));
+  }
+
+  private rescale(v: number): void {
+    this.scale = v;
+    this.slow = this.fast = 0;
+    this.resize();
+  }
+}
+
+function angle(a: number): number {
+  return a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 }

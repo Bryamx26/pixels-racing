@@ -28,6 +28,11 @@ export function buildWheelSpin(m: SedanMaterials, quality: 'high' | 'medium' | '
   P(RR + 0.02, W * 0.98);
   P(RR - 0.004, W * 0.82);
   const tyre = new THREE.LatheGeometry(prof, seg);
+  // v proportionnel à la longueur du profil : le relief n'est pas étiré sur la bande de roulement.
+  const cum = [0];
+  for (let i = 1; i < prof.length; i++) cum.push(cum[i - 1] + prof[i].distanceTo(prof[i - 1]));
+  const tuv = tyre.attributes.uv;
+  for (let i = 0; i < tuv.count; i++) tuv.setY(i, cum[i % prof.length] / cum[prof.length - 1]);
   tyre.rotateX(Math.PI / 2);
   g.add(new THREE.Mesh(tyre, m.tyre));
   // Rainures longitudinales de la bande de roulement.

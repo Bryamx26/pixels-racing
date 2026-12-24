@@ -83,7 +83,7 @@ export class Controls {
   private keys = new Set<string>();
   private pressed = new Set<string>();
   wheel: WheelConfig = { ...G29_DEFAULT };
-  /** Angle du volant physique (degrés, + = droite) et sa vitesse, pour le retour de force. */
+  /** Angle du volant physique (degrés, + = droite) et sa vitesse lissée (degrés/s). */
   wheelDeg = 0;
   wheelVel = 0;
   /** Le volant a servi à la dernière lecture. */
@@ -92,6 +92,8 @@ export class Controls {
   hasShifter = false;
   /** Rotation du volant de la voiture, butée à butée (degrés) : le volant physique y est calé 1:1. */
   carLockDeg = 900;
+  /** Rotation imposée au volant par le retour de force quand il est connecté (degrés). */
+  hardwareRange: number | null = null;
   private kbSteer = 0;
   private prevButtons = new Map<number, boolean[]>();
 
@@ -117,8 +119,9 @@ export class Controls {
    * Lit toutes les commandes.
    * @param speed vitesse de la voiture (m/s), pour limiter la direction au clavier et à la manette
    * @param lockRad braquage maxi des roues (rad) et empattement (m)
+   * @param column position actuelle du volant de la voiture (−1..1), libre quand rien n'est pressé
    */
-  read(dt: number, speed: number, lockRad: number, wheelbase: number): { input: DriverInput; actions: Actions } {
+  read(dt: number, speed: number, lockRad: number, wheelbase: number, column: number): { input: DriverInput; actions: Actions } {
     const input: DriverInput = { steer: 0, throttle: 0, brake: 0, clutch: 0, handbrake: 0, hGear: null, shiftUp: false, shiftDown: false, starter: false };
     const actions: Actions = { camera: false, reset: false, pause: false, hud: false, lights: false, repair: false, look: 0 };
 
@@ -128,8 +131,12 @@ export class Controls {
     // Braquage qui donne ~1,1 g à cette vitesse, plus une marge pour la dérive.
     const assistMax = clamp((((wheelbase * 9.81 * 1.1) / Math.max(v * v, 1) + 0.09) / lockRad), 0.12, 1);
     const target = (kr ? 1 : 0) - (kl ? 1 : 0);
-    const rate = target === 0 ? 5 : Math.sign(target) !== Math.sign(this.kbSteer) ? 6 : 2.6;
-    this.kbSteer += clamp(target * assistMax - this.kbSteer, -rate * dt, rate * dt);
+    // Touche relâchée = volant lâché : ce sont les pneus qui le ramènent, pas le jeu.
+    let hands: DriverInput['hands'] = target ? 'driver' : 'free';
+    if (target) {
+      const rate = Math.sign(target) !== Math.sign(this.kbSteer) ? 4 : 2;
+      this.kbSteer += clamp(target * assistMax - this.kbSteer, -rate * dt, rate * dt);
+    } else this.kbSteer = column;
     let steer = this.kbSteer;
     let throttle = this.key('KeyW', 'ArrowUp') ? 1 : 0;
     let brake = this.key('KeyS', 'ArrowDown') ? 1 : 0;
@@ -158,13 +165,16 @@ export class Controls {
       const w = this.wheel;
       if (isWheelPad(pad) && w.enabled) {
         const raw = (pad.axes[w.steerAxis] ?? 0) - w.steerCenter;
-        const deg = raw * w.steerSign * (w.device / 2);
+        const deg = raw * w.steerSign * ((this.hardwareRange ?? w.device) / 2);
         if (!this.usingWheel) {
-          this.wheelVel = dt > 0 ? (deg - this.wheelDeg) / dt : 0;
+          // Le navigateur ne rafraîchit la position que par à-coups : vitesse lissée sur ~15 ms.
+          const v = dt > 0 ? (deg - this.wheelDeg) / dt : 0;
+          this.wheelVel += (v - this.wheelVel) * (1 - Math.exp(-dt / 0.015));
           this.wheelDeg = deg;
         }
         this.usingWheel = true;
         steer = deg;
+        hands = 'position';
         throttle = Math.max(throttle, pedal(pad.axes[w.gasAxis] ?? w.gasRest, w.gasRest));
         brake = Math.max(brake, pedal(pad.axes[w.brakeAxis] ?? w.brakeRest, w.brakeRest));
         if (w.clutchAxis >= 0 && w.clutchAxis < pad.axes.length) clutch = Math.max(clutch, pedal(pad.axes[w.clutchAxis], w.clutchRest));
@@ -189,7 +199,10 @@ export class Controls {
       // Manette : stick gauche (courbe progressive), gâchettes, boutons.
       const x = pad.axes[0] ?? 0;
       const sx = Math.abs(x) < 0.08 ? 0 : Math.sign(x) * ((Math.abs(x) - 0.08) / 0.92) ** 1.6;
-      if (sx !== 0) steer = sx * assistMax * 1.15;
+      if (sx !== 0) {
+        steer = sx * assistMax * 1.15;
+        hands = 'driver';
+      }
       throttle = Math.max(throttle, btn(7));
       brake = Math.max(brake, btn(6));
       handbrake = Math.max(handbrake, btn(0));
@@ -205,6 +218,7 @@ export class Controls {
       // Volant : degrés → fraction de la rotation du volant de la voiture.
       input.steer = clamp(steer / (this.carLockDeg / 2), -1, 1);
     } else input.steer = clamp(steer, -1, 1);
+    input.hands = hands;
     input.throttle = throttle;
     input.brake = brake;
     input.clutch = clutch;

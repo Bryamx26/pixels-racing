@@ -33,6 +33,14 @@ export class V3 {
     this.z += v.z * s;
     return this;
   }
+  /** this = a − b (en place). */
+  subOf(a: V3, b: V3): this {
+    return this.set(a.x - b.x, a.y - b.y, a.z - b.z);
+  }
+  /** this = a × b (en place). */
+  crossOf(a: V3, b: V3): this {
+    return this.set(a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x);
+  }
   dot(v: V3): number {
     return this.x * v.x + this.y * v.y + this.z * v.z;
   }
@@ -75,27 +83,31 @@ export class Quat {
     return this;
   }
   /** Tourne un vecteur du repère local vers le monde. */
-  rotate(v: V3): V3 {
-    const { x, y, z, w } = this;
-    // t = 2 * cross(q.xyz, v)
-    const tx = 2 * (y * v.z - z * v.y);
-    const ty = 2 * (z * v.x - x * v.z);
-    const tz = 2 * (x * v.y - y * v.x);
-    return new V3(v.x + w * tx + (y * tz - z * ty), v.y + w * ty + (z * tx - x * tz), v.z + w * tz + (x * ty - y * tx));
+  rotate(v: V3, out = new V3()): V3 {
+    return turn(this.x, this.y, this.z, this.w, v, out);
   }
   /** Tourne un vecteur du monde vers le repère local. */
-  unrotate(v: V3): V3 {
-    return new Quat(-this.x, -this.y, -this.z, this.w).rotate(v);
+  unrotate(v: V3, out = new V3()): V3 {
+    return turn(-this.x, -this.y, -this.z, this.w, v, out);
   }
   /** Intègre une vitesse angulaire (monde, rad/s) pendant dt. */
   integrate(w: V3, dt: number): void {
-    const q = new Quat(w.x, w.y, w.z, 0).mul(this);
-    this.x += 0.5 * dt * q.x;
-    this.y += 0.5 * dt * q.y;
-    this.z += 0.5 * dt * q.z;
-    this.w += 0.5 * dt * q.w;
+    const { x, y, z, w: qw } = this;
+    const h = 0.5 * dt;
+    this.x += h * (w.x * qw + w.y * z - w.z * y);
+    this.y += h * (-w.x * z + w.y * qw + w.z * x);
+    this.z += h * (w.x * y - w.y * x + w.z * qw);
+    this.w += h * (-w.x * x - w.y * y - w.z * z);
     this.normalizeSelf();
   }
+}
+
+/** Rotation d'un vecteur par un quaternion, sans allocation (out peut être v). */
+function turn(x: number, y: number, z: number, w: number, v: V3, out: V3): V3 {
+  const tx = 2 * (y * v.z - z * v.y);
+  const ty = 2 * (z * v.x - x * v.z);
+  const tz = 2 * (x * v.y - y * v.x);
+  return out.set(v.x + w * tx + (y * tz - z * ty), v.y + w * ty + (z * tx - x * tz), v.z + w * tz + (x * ty - y * tx));
 }
 
 export const clamp = (v: number, a: number, b: number): number => (v < a ? a : v > b ? b : v);

@@ -23,14 +23,16 @@ export interface SurfaceInfo {
   rough: number;
   /** Freinage par enfoncement (graviers), N par N de charge × vitesse. */
   drag: number;
+  /** Élargissement du pic d'adhérence : sur sol meuble, le pneu glisse progressivement. */
+  peakScale: number;
 }
 
 export const SURFACES: SurfaceInfo[] = [
-  { name: 'asphalte', grip: 1.0, rolling: 0.012, rough: 0, drag: 0 },
-  { name: 'vibreur', grip: 0.92, rolling: 0.016, rough: 0.55, drag: 0 },
-  { name: 'herbe', grip: 0.55, rolling: 0.06, rough: 0.35, drag: 0.004 },
-  { name: 'graviers', grip: 0.5, rolling: 0.12, rough: 0.6, drag: 0.02 },
-  { name: 'béton', grip: 0.95, rolling: 0.012, rough: 0, drag: 0 },
+  { name: 'asphalte', grip: 1.0, rolling: 0.012, rough: 0, drag: 0, peakScale: 1 },
+  { name: 'vibreur', grip: 0.92, rolling: 0.016, rough: 0.55, drag: 0, peakScale: 1.05 },
+  { name: 'herbe', grip: 0.55, rolling: 0.06, rough: 0.35, drag: 0.004, peakScale: 1.7 },
+  { name: 'graviers', grip: 0.5, rolling: 0.12, rough: 0.6, drag: 0.02, peakScale: 2.1 },
+  { name: 'béton', grip: 0.95, rolling: 0.012, rough: 0, drag: 0, peakScale: 1 },
 ];
 
 export interface GroundHit {
@@ -66,6 +68,8 @@ export class Ground {
   private grid = new Map<number, number[]>();
   private wallGrid = new Map<number, number[]>();
   readonly walls: Wall[];
+  /** Micro-relief ajouté sous les pneus (voir relief.ts) ; null = sol parfaitement lisse. */
+  relief: ((x: number, z: number, s: Surface) => number) | null = null;
   /** Sol plat de secours (sous la carte), pour ne jamais tomber dans le vide. */
   floorY = -50;
 
@@ -84,7 +88,7 @@ export class Ground {
       this.addBox(this.grid, Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs), t);
     }
     this.walls = walls;
-    walls.forEach((w, i) => this.addBox(this.wallGrid, Math.min(w.ax, w.bx) - 2.5, Math.min(w.az, w.bz) - 2.5, Math.max(w.ax, w.bx) + 2.5, Math.max(w.az, w.bz) + 2.5, i));
+    walls.forEach((w, i) => this.addBox(this.wallGrid, Math.min(w.ax, w.bx) - 4, Math.min(w.az, w.bz) - 4, Math.max(w.ax, w.bx) + 4, Math.max(w.az, w.bz) + 4, i));
   }
 
   private addBox(g: Map<number, number[]>, x0: number, z0: number, x1: number, z1: number, id: number): void {
@@ -101,9 +105,9 @@ export class Ground {
    * Sol sous le point (x, z) : le plus haut triangle situé sous `fromY`
    * (ce qui permet des ponts). Renvoie toujours quelque chose (sol de secours).
    */
-  sample(x: number, z: number, fromY = Infinity): GroundHit {
+  sample(x: number, z: number, fromY = Infinity, out: GroundHit = { y: 0, nx: 0, ny: 1, nz: 0, surface: Surface.Grass }): GroundHit {
     const list = this.grid.get(key(Math.floor(x / CELL), Math.floor(z / CELL)));
-    let best: GroundHit | null = null;
+    let found = false;
     if (list) {
       const T = this.tris;
       for (const t of list) {
@@ -119,17 +123,28 @@ export class Ground {
         const l3 = 1 - l1 - l2;
         if (l1 < -1e-9 || l2 < -1e-9 || l3 < -1e-9) continue;
         const y = l1 * ay + l2 * by + l3 * cy;
-        if (y > fromY || (best && y <= best.y)) continue;
+        if (y > fromY || (found && y <= out.y)) continue;
         // Normale (orientée vers le haut).
         const ux = bx - ax, uy = by - ay, uz = bz - az;
         const vx = cx - ax, vy = cy - ay, vz = cz - az;
         let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
         if (ny < 0) (nx = -nx), (ny = -ny), (nz = -nz);
         const l = Math.hypot(nx, ny, nz) || 1;
-        best = { y, nx: nx / l, ny: ny / l, nz: nz / l, surface: this.surf[t] as Surface };
+        found = true;
+        out.y = y;
+        out.nx = nx / l;
+        out.ny = ny / l;
+        out.nz = nz / l;
+        out.surface = this.surf[t] as Surface;
       }
     }
-    return best ?? { y: this.floorY, nx: 0, ny: 1, nz: 0, surface: Surface.Grass };
+    if (!found) {
+      out.y = this.floorY;
+      out.nx = out.nz = 0;
+      out.ny = 1;
+      out.surface = Surface.Grass;
+    }
+    return out;
   }
 
   /** Point (x, y, z) dans un mur ? Renvoie la pénétration la plus forte, rayon `r` compris. */

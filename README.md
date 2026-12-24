@@ -17,7 +17,7 @@ carrosserie qui se déforme dans les chocs et la prise en charge d'un vrai volan
 ```bash
 npm install
 npm run dev        # http://localhost:5173
-npm test           # tests de la physique
+npm test           # tests de la physique, puis de la direction et du retour de force
 npm run build      # site statique dans dist/ (publié sur GitHub Pages)
 ```
 
@@ -32,12 +32,13 @@ Tout tourne à **1000 pas par seconde**, en unités réelles (mètres, kilogramm
 | --- | --- |
 | Caisse | Corps rigide à 6 degrés de liberté, masse 1970 kg, vraies inerties, centre de gravité à 52 cm, 52 % sur l'avant |
 | Suspensions | 4 roues indépendantes : ressorts réglés par fréquence propre, amortisseurs compression/détente, butées, barres antiroulis |
-| Pneus | Formule de Pacejka, adhérence combinée freinage/virage, sensibilité à la charge, longueurs de relaxation, couple d'auto-alignement |
+| Pneus | Formule de Pacejka par pneu, avant et arrière différents, adhérence combinée, sensibilité à la charge, longueurs de relaxation, chasse pneumatique qui s'effondre avant la limite, masse des roues et raideur verticale du pneu |
+| Direction | Chasse, inclinaison et déport du pivot ; le couple au volant est le moment de toutes les forces de contact autour du pivot, plus inertie, friction et assistance |
 | Roues | Inertie propre : patinage, blocage, ABS, frein à main |
 | Moteur | V8 biturbo : courbe de couple, temps de réponse du turbo, frein moteur, ralenti régulé, rupteur, **calage** et démarreur |
 | Transmission | Embrayage à friction (point de patinage), boîte 6 rapports **automatique, séquentielle ou en H**, différentiels autobloquants, 4 roues motrices ou propulsion |
 | Carrosserie | ~50 nœuds reliés par des poutres (à la manière de BeamNG) : la tôle plie au-delà de sa limite élastique, les zones d'écrasement absorbent l'énergie, l'avant enfoncé abîme le moteur, un choc près d'une roue fausse le parallélisme |
-| Sol | Asphalte, vibreurs, herbe, graviers : adhérence, résistance et secousses différentes |
+| Sol | Asphalte, vibreurs, herbe, graviers : adhérence, résistance et micro-relief différents (bosses, zones usées) |
 
 Mesures des tests (`npm test`) : 0-100 km/h en 3,9 s, 0-200 en 11,1 s, freinage 100-0 en
 37 m avec ABS, 0,95 g en virage, choc frontal à 60 km/h = 62 cm d'écrasement sans rebond.
@@ -52,14 +53,29 @@ circuit = ajouter une liste de points.
 ## Volant Logitech G29
 
 1. **Réglages → Volant → Calibrer** (une fois) : volant, pédales, levier, palettes.
-2. **Réglages → Retour de force → Connecter**, puis **Test** : le volant doit tirer à droite,
-   sinon coche « Inverser le sens ».
+2. **Réglages → Retour de force → Connecter**, puis **Détecter le sens** en lâchant le volant.
+   Dans G HUB, coupe le **ressort de centrage** et règle la rotation sur 900°.
 3. Boîte **Manuelle** pour le levier en H : débraie pour passer un rapport, sinon ça craque.
    Décoche « Embrayage automatique » pour pouvoir caler.
 
-Le volant est calé 1:1 sur celui de la voiture (900° butée à butée). Le retour de force
-vient des pneus avant (auto-alignement, allègement quand l'avant glisse), plus vibreurs,
-herbe et chocs. Les LED du G29 servent de témoins de passage.
+Le volant est calé 1:1 sur celui de la voiture (900° butée à butée). **Aucun ressort de rappel**
+n'est simulé : à l'arrêt, le volant reste où on le laisse ; en roulant, il revient parce que les
+pneus avant le ramènent, et il s'allège quand l'avant glisse. Le jeu coupe aussi le ressort
+interne du G29. Tant que le retour de force n'est pas connecté, ce ressort reste actif : le jeu
+l'indique en bas de l'écran.
+
+Chaîne du retour de force (250 Hz, indépendante de l'affichage) : couple de crémaillère →
+séparation effort/détails → amortissement → lissage → compression douce (anti-saturation) →
+limite de force et de variation → moteur. Chaque étape a son réglage (`src/input/ffbSignal.ts`).
+Une barre au tableau de bord montre la force envoyée et signale la saturation.
+
+## Le rendu (src/render)
+
+Aucune image téléchargée : les textures PBR (couleur, relief, rugosité) sont fabriquées au
+chargement. Route avec fissures, réparations, gomme et marquages usés aux endroits où la physique
+a du relief ; herbe, terre et graviers mélangés dans le shader ; ciel physique avec nuages ;
+reflets tirés de la vraie scène ; ombres, occlusion ambiante, halo. Quatre niveaux de qualité,
+trois lumières (après-midi, coucher de soleil, tombée de la nuit) et résolution adaptative.
 
 ## Commandes clavier (AZERTY, mêmes positions en QWERTY)
 
@@ -77,5 +93,5 @@ src/vehicles  modèle 3D de la Tempête (conservé de la version précédente)
 src/input     volant / manette / clavier, retour de force WebHID
 src/audio     sons synthétisés
 src/ui        tableau de bord, réglages, calibrage
-tests         tests de la physique
+tests         run.ts (physique), steering.ts (direction et retour de force)
 ```

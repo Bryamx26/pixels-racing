@@ -12,6 +12,7 @@ export class Hud {
   private map = ($('map') as HTMLCanvasElement).getContext('2d')!;
   private mapBg: ImageData | null = null;
   private mapT = { s: 1, ox: 0, oz: 0 };
+  private flagsHtml = '';
   private toastTimer = 0;
   private camTimer = 0;
 
@@ -75,7 +76,7 @@ export class Hud {
     return [x * this.mapT.s + this.mapT.ox, z * this.mapT.s + this.mapT.oz];
   }
 
-  update(dt: number, car: Vehicle, lap: { n: number; cur: number; last: number | null; best: number | null; delta: number | null }, input: { throttle: number; brake: number; clutch: number; steer: number }): void {
+  update(dt: number, car: Vehicle, lap: { n: number; cur: number; last: number | null; best: number | null; delta: number | null }, input: { throttle: number; brake: number; clutch: number; steer: number; ffb: number; clip: number }): void {
     const e = car.engine;
     const spec = car.spec.engine;
     const rpm = e.rpm;
@@ -95,12 +96,19 @@ export class Hud {
     if (a.tcs) flags.push(`<span class="${car.throttleOut < car.engine.torque && car.wheels.some((w) => w.kappa > 0.12) ? 'on' : ''}">TCS</span>`);
     flags.push(`<span>${a.drive === 'AWD' ? '4×4' : 'PROP.'}</span>`);
     if (!e.running) flags.push('<span class="warn">MOTEUR CALÉ · I / ENTRÉE</span>');
-    if (car.grinding) flags.push('<span class="warn">EMBRAYE !</span>');
+    if (car.grinding) flags.push('<span class="warn">DÉBRAYE !</span>');
     if (car.engineDamage > 0.05) flags.push(`<span class="warn">MOTEUR ${Math.round(100 - car.engineDamage * 60)} %</span>`);
-    $('flags').innerHTML = flags.join('');
+    const html = flags.join('');
+    if (html !== this.flagsHtml) $('flags').innerHTML = this.flagsHtml = html;
     ($('pGas') as HTMLElement).style.height = `${input.throttle * 100}%`;
     ($('pBrake') as HTMLElement).style.height = `${input.brake * 100}%`;
     ($('pClutch') as HTMLElement).style.height = `${input.clutch * 100}%`;
+    const bar = $('ffbBar');
+    bar.style.width = `${Math.abs(input.ffb) * 50}%`;
+    bar.style.transform = input.ffb < 0 ? 'translateX(-100%)' : '';
+    const info = bar.parentElement!.parentElement!;
+    info.classList.toggle('clip', input.clip > 0.15);
+    $('ffbText').textContent = input.clip > 0.15 ? 'FORCE SATURÉE : BAISSE-LA' : `FORCE ${Math.round(Math.abs(input.ffb) * 100)} %`;
     ($('steerDot') as HTMLElement).style.left = `${67 + input.steer * 67}px`;
     $('lapNo').textContent = String(lap.n);
     $('lapCur').textContent = formatTime(lap.cur);

@@ -4,8 +4,12 @@
  */
 import * as THREE from 'three';
 import { Surface } from '../physics/ground';
-import { Circuit, KERB_W, type Sample } from '../track/circuit';
-import { asphaltRoughness, asphaltTexture, bannerTexture, boardTexture, grassTexture, gravelTexture, kerbTexture } from './textures';
+import { noise2, roadWear } from '../physics/relief';
+import { Circuit, KERB_W, STEP, type Sample } from '../track/circuit';
+import { roadMaterial, vergeMaterial } from './groundMaterial';
+import { seeded, tileFbm } from './noise';
+import { bannerTexture, boardTexture, groundTextures, kerbTexture } from './textures';
+import { buildTrees, GrassTufts, treeSpots } from './vegetation';
 
 class Strip {
   pos: number[] = [];
@@ -28,145 +32,211 @@ class Strip {
   }
 }
 
-export function buildTrack(c: Circuit): THREE.Group {
+export interface TrackView {
+  group: THREE.Group;
+  tufts: GrassTufts;
+}
+
+/** Trajectoire approchée (corde dans les virages) et gomme déposée, par échantillon. */
+function racingLine(c: Circuit): { u: number[]; rubber: number[] } {
+  const S = c.samples, N = S.length;
+  const avg = (i: number, r: number) => {
+    let v = 0;
+    for (let k = -r; k <= r; k++) v += S[(i + k + N) % N].curv;
+    return v / (2 * r + 1);
+  };
+  const u: number[] = [], rubber: number[] = [];
+  const lim = c.def.halfWidth - 1.6;
+  for (let i = 0; i < N; i++) {
+    // Corde au milieu du virage, extérieur avant et après : courbure locale moins courbure large.
+    const d = avg(i, 8) - 0.75 * avg(i, 38);
+    u.push(Math.max(-lim, Math.min(lim, d * 420)));
+    // Gomme : dans les virages et dans la zone de freinage qui les précède.
+    let ahead = 0;
+    for (let k = 0; k < 45; k += 5) ahead = Math.max(ahead, Math.abs(S[(i + k) % N].curv) * (1 - k / 60));
+    rubber.push(Math.min(1, 0.22 + ahead * 45));
+  }
+  return { u, rubber };
+}
+
+export function buildTrack(c: Circuit, anisotropy: number): TrackView {
   const root = new THREE.Group();
   root.name = 'Circuit';
   const S = c.samples;
   const N = S.length;
   const hw = c.def.halfWidth;
 
-  // --- Bandes du profil en travers -----------------------------------------------------------
-  const strips = new Map<Surface, Strip>();
-  const strip = (s: Surface) => {
-    let st = strips.get(s);
-    if (!st) strips.set(s, (st = new Strip()));
-    return st;
-  };
-  const uvScale: Record<number, [number, number]> = {
-    [Surface.Asphalt]: [1 / 7, 1 / 7],
-    [Surface.Kerb]: [1 / KERB_W, 1 / 2.2],
-    [Surface.Grass]: [1 / 5, 1 / 5],
-    [Surface.Gravel]: [1 / 3, 1 / 3],
-  };
+  // --- Chaussée, vibreurs et bas-côtés ---------------------------------------------------------
+  const tex = groundTextures(anisotropy);
+  const line = racingLine(c);
+  const road = new Strip(), kerbs = new Strip(), verge = new Strip();
+  const roadA: number[] = [], lineA: number[] = [], vergeA: number[] = [];
+  // Ombre douce au pied des arbres, posée sur les sommets du terrain.
+  const spots = treeSpots(c, 2200);
+  // Colonnes de la chaussée : assez de sommets pour que l'usure varie en travers.
+  const cols = [-hw, -hw / 2, 0, hw / 2, hw];
   for (let i = 0; i < N; i++) {
-    const a = S[i], b = S[(i + 1) % N];
-    const sb = i + 1 === N ? c.length : b.s;
+    const j = (i + 1) % N;
+    const a = S[i], b = S[j];
+    const sa = a.s, sb = j === 0 ? c.length : b.s;
+    for (let k = 0; k < cols.length - 1; k++) {
+      const pts = [c.lateral(a, cols[k]), c.lateral(b, cols[k]), c.lateral(a, cols[k + 1]), c.lateral(b, cols[k + 1])];
+      road.quad(pts[0], pts[1], pts[2], pts[3], [0, 0], [0, 0], [0, 0], [0, 0]);
+      pts.forEach((p, n) => {
+        const smp = n % 2 ? j : i;
+        roadA.push(cols[k + (n >> 1)], n % 2 ? sb : sa, roadWear(p.x, p.z), hw);
+        lineA.push(line.u[smp], line.rubber[smp]);
+      });
+    }
     const pa = c.profile(a), pb = c.profile(b);
     for (let k = 0; k < pa.length - 1; k++) {
       const surf = pa[k].surf;
-      const [su, sv] = uvScale[surf];
-      const p0 = c.lateral(a, pa[k].u, pa[k].h), p1 = c.lateral(b, pb[k].u, pb[k].h);
-      const p2 = c.lateral(a, pa[k + 1].u, pa[k + 1].h), p3 = c.lateral(b, pb[k + 1].u, pb[k + 1].h);
-      // Vibreur : texture calée sur sa largeur.
-      const u0 = surf === Surface.Kerb ? 0 : pa[k].u * su;
-      const u1 = surf === Surface.Kerb ? (pa[k + 1].u - pa[k].u) * su : pa[k + 1].u * su;
-      strip(surf).quad(p0, p1, p2, p3, [u0, a.s * sv], [u0, sb * sv], [u1, a.s * sv], [u1, sb * sv]);
+      if (surf === Surface.Asphalt) continue;
+      const P = [c.lateral(a, pa[k].u, pa[k].h), c.lateral(b, pb[k].u, pb[k].h), c.lateral(a, pa[k + 1].u, pa[k + 1].h), c.lateral(b, pb[k + 1].u, pb[k + 1].h)];
+      if (surf === Surface.Kerb) {
+        // Texture calée sur la largeur du vibreur.
+        const side = pa[k].u < 0 ? -hw - KERB_W : hw;
+        const u0 = (pa[k].u - side) / KERB_W, u1 = (pa[k + 1].u - side) / KERB_W;
+        kerbs.quad(P[0], P[1], P[2], P[3], [u0, sa / 2.2], [u0, sb / 2.2], [u1, sa / 2.2], [u1, sb / 2.2]);
+        continue;
+      }
+      verge.quad(P[0], P[1], P[2], P[3], [0, 0], [0, 0], [0, 0], [0, 0]);
+      const left = pa[k].u < 0;
+      for (const [smp, u] of [[a, pa[k].u], [b, pb[k].u], [a, pa[k + 1].u], [b, pb[k + 1].u]] as const) {
+        // Derrière un vibreur, la bordure de terre commence au bord extérieur du vibreur.
+        const kerb = left ? smp.kerbL : smp.kerbR;
+        vergeA.push(Math.abs(u) - hw - (kerb ? KERB_W : 0), (left ? smp.gravelL : smp.gravelR) ? 1 : 0, KERB_W + 0.8 - (kerb ? KERB_W : 0), 1);
+      }
+    }
+    // Talus : relie le bord des dégagements au terrain (rendu seulement, derrière les rails).
+    for (const left of [true, false]) {
+      const foot = (smp: Sample, k: number) => {
+        const pr = c.profile(smp)[left ? 0 : 10];
+        const e = c.lateral(smp, pr.u, pr.h);
+        const u = pr.u + (left ? -k : k);
+        const q = c.lateral(smp, u, pr.h);
+        q.y = k > 6 ? c.ground.sample(q.x, q.z).y - 0.15 : e.y - k * 0.03;
+        return { e, q };
+      };
+      const a1 = foot(a, 1.2), b1 = foot(b, 1.2), a2 = foot(a, 8), b2 = foot(b, 8);
+      for (const [p, q, r, t] of [[a1.e, b1.e, a1.q, b1.q], [a1.q, b1.q, a2.q, b2.q]]) {
+        if (left) verge.quad(r, t, p, q, [0, 0], [0, 0], [0, 0], [0, 0]);
+        else verge.quad(p, q, r, t, [0, 0], [0, 0], [0, 0], [0, 0]);
+        for (let n = 0; n < 4; n++) vergeA.push(20, 0, 99, 1);
+      }
     }
   }
-  const asphalt = new THREE.MeshStandardMaterial({ map: asphaltTexture(), roughnessMap: asphaltRoughness(), roughness: 0.92, metalness: 0 });
-  const mats: Record<number, THREE.Material> = {
-    [Surface.Asphalt]: asphalt,
-    [Surface.Kerb]: new THREE.MeshStandardMaterial({ map: kerbTexture(), roughness: 0.6 }),
-    [Surface.Grass]: new THREE.MeshStandardMaterial({ map: grassTexture(), roughness: 1 }),
-    [Surface.Gravel]: new THREE.MeshStandardMaterial({ map: gravelTexture(), roughness: 1 }),
-  };
-  for (const [surf, st] of strips) {
-    const m = new THREE.Mesh(st.build(), mats[surf]);
+  const add = (st: Strip, mat: THREE.Material, name: string, attrs: Record<string, [number[], number]> = {}) => {
+    const g = st.build();
+    for (const [k, [v, n]] of Object.entries(attrs)) g.setAttribute(k, new THREE.Float32BufferAttribute(v, n));
+    const m = new THREE.Mesh(g, mat);
     m.receiveShadow = true;
-    m.name = `Surface${surf}`;
+    m.name = name;
     root.add(m);
-  }
-
-  // --- Lignes peintes (bords blancs, ligne de départ, grille) ---------------------------------
-  const paint = new Strip();
-  const line = (u0: number, u1: number, from: number, to: number, lift = 0.012) => {
-    for (let i = from; i < to; i++) {
-      const a = S[(i + N) % N], b = S[(i + 1 + N) % N];
-      paint.quad(c.lateral(a, u0, lift), c.lateral(b, u0, lift), c.lateral(a, u1, lift), c.lateral(b, u1, lift), [0, 0], [0, 1], [1, 0], [1, 1]);
-    }
+    return m;
   };
-  line(-hw + 0.15, -hw + 0.4, 0, N);
-  line(hw - 0.4, hw - 0.15, 0, N);
-  // Cases de la grille de départ, en quinconce, derrière la ligne.
-  for (let g = 0; g < 6; g++) {
-    const i = N - 6 - g * 4;
-    const side = g % 2 ? 1 : -1;
-    const u = side * 2.6;
-    line(u - 1.3, u + 1.3, i, i + 1);
-  }
-  const paintMesh = new THREE.Mesh(paint.build(), new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -2 }));
-  paintMesh.receiveShadow = true;
-  root.add(paintMesh);
-  // Ligne d'arrivée en damier.
+  const vergeMat = vergeMaterial(tex);
+  add(road, roadMaterial(tex), 'Chaussee', { aRoad: [roadA, 4], aLine: [lineA, 2] });
+  add(verge, vergeMat, 'BasCotes', { aVerge: [vergeA, 4] });
+  const kt = kerbTexture();
+  kt.anisotropy = anisotropy;
+  add(kerbs, new THREE.MeshStandardMaterial({ map: kt, bumpMap: kt, bumpScale: 1.2, roughness: 0.78 }), 'Vibreurs');
+
+  // --- Peinture au sol : cases de la grille (équerres) et ligne d'arrivée en damier ----------------
   {
     const cv = document.createElement('canvas');
-    cv.width = 256;
-    cv.height = 32;
-    const g = cv.getContext('2d')!;
-    for (let x = 0; x < 16; x++) for (let y = 0; y < 2; y++) {
-      g.fillStyle = (x + y) % 2 ? '#111' : '#f5f5f5';
-      g.fillRect(x * 16, y * 16, 16, 16);
+    cv.width = 512;
+    cv.height = 64;
+    const g = cv.getContext('2d', { willReadFrequently: true })!;
+    for (let x = 0; x < 24; x++) for (let y = 0; y < 2; y++) {
+      g.fillStyle = (x + y) % 2 ? '#1b1b1c' : '#d2d1cb';
+      g.fillRect((x * 448) / 24, y * 32, 448 / 24 + 1, 32);
     }
+    g.fillStyle = '#d2d1cb';
+    g.fillRect(448, 0, 64, 64);
+    // Peinture usée : le bitume réapparaît par endroits.
+    const img = g.getImageData(0, 0, 512, 64);
+    const wear = tileFbm(512, 40, 4, 81, 0.75);
+    for (let k = 0; k < 512 * 64; k++) img.data[k * 4 + 3] = 255 * Math.min(1, Math.max(0.12, (0.66 - wear[k]) * 7));
+    g.putImageData(img, 0, 0);
     const t = new THREE.CanvasTexture(cv);
     t.colorSpace = THREE.SRGBColorSpace;
-    const st = new Strip();
-    const a = S[0], b = S[1];
-    st.quad(c.lateral(a, -hw, 0.015), c.lateral(b, -hw, 0.015), c.lateral(a, hw, 0.015), c.lateral(b, hw, 0.015), [0, 0], [0, 1], [1, 0], [1, 1]);
-    const m = new THREE.Mesh(st.build(), new THREE.MeshStandardMaterial({ map: t, roughness: 0.7, polygonOffset: true, polygonOffsetFactor: -3 }));
-    m.receiveShadow = true;
-    root.add(m);
+    t.anisotropy = anisotropy;
+    const paint = new Strip();
+    const lift = 0.006;
+    // Rectangle peint de u0 à u1 (en travers), à la distance d0..d1 (m) derrière la ligne.
+    const rect = (u0: number, u1: number, d0: number, d1: number, x0: number, x1: number) => {
+      const at = (d: number, u: number) => {
+        const f = N - d / STEP, i = Math.floor(f), k = f - i;
+        const p = c.lateral(S[i % N], u, lift), q = c.lateral(S[(i + 1) % N], u, lift);
+        return { x: p.x + (q.x - p.x) * k, y: p.y + (q.y - p.y) * k, z: p.z + (q.z - p.z) * k };
+      };
+      paint.quad(at(d1, u0), at(d0, u0), at(d1, u1), at(d0, u1), [x0, 0], [x0, 1], [x1, 0], [x1, 1]);
+    };
+    rect(-hw, hw, -1, 0, 0, 0.87);
+    for (let k = 0; k < 6; k++) {
+      const u = (k % 2 ? 1 : -1) * 2.6, d = 5 + k * 8;
+      rect(u - 1.3, u + 1.3, d, d + 0.14, 0.9, 0.99);
+      rect(u - 1.3, u - 1.16, d + 0.14, d + 1.1, 0.9, 0.93);
+      rect(u + 1.16, u + 1.3, d + 0.14, d + 1.1, 0.9, 0.93);
+    }
+    add(paint, new THREE.MeshStandardMaterial({ map: t, transparent: true, depthWrite: false, roughness: 0.65, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }), 'Peinture');
   }
 
-  // --- Terrain ------------------------------------------------------------------------------
+  // --- Terrain et montagnes au loin -------------------------------------------------------------
   {
     const { nx, nz, C, H } = c.terrain;
     const { x0, z0 } = c.bounds;
-    const g = new THREE.PlaneGeometry(nx * C, nz * C, nx, nz);
-    g.rotateX(-Math.PI / 2);
-    const p = g.attributes.position as THREE.BufferAttribute;
-    const uv = g.attributes.uv as THREE.BufferAttribute;
-    const col: number[] = [];
-    for (let k = 0; k < p.count; k++) {
-      // PlaneGeometry : lignes de −z à +z après rotation, colonnes de −x à +x.
-      const i = k % (nx + 1), j = Math.floor(k / (nx + 1));
-      const x = x0 + i * C, z = z0 + j * C;
-      p.setXYZ(k, x, H[j * (nx + 1) + i] - 0.05, z);
-      uv.setXY(k, x / 6, z / 6);
-      const v = 0.85 + Math.sin(x * 0.013) * Math.cos(z * 0.017) * 0.12 + Math.random() * 0.05;
-      col.push(v, v * (0.98 + Math.random() * 0.04), v * 0.9);
+    // Ombre portée approchée des arbres sur les sommets voisins (visible au-delà des vraies ombres).
+    const shade = new Float32Array((nx + 1) * (nz + 1)).fill(1);
+    for (const t of spots) {
+      const i = Math.round((t.x - x0) / C), j = Math.round((t.z - z0) / C);
+      const k = j * (nx + 1) + i;
+      if (i >= 0 && i <= nx && j >= 0 && j <= nz) shade[k] = Math.max(0.55, shade[k] - 0.16);
     }
-    g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-    g.computeVertexNormals();
-    const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ map: (mats[Surface.Grass] as THREE.MeshStandardMaterial).map, vertexColors: true, roughness: 1 }));
-    m.receiveShadow = true;
-    m.name = 'Terrain';
-    root.add(m);
+    const st = new Strip();
+    const attr: number[] = [];
+    for (let j = 0; j <= nz; j++) for (let i = 0; i <= nx; i++) {
+      const k = j * (nx + 1) + i;
+      st.pos.push(x0 + i * C, H[k] - 0.05, z0 + j * C);
+      st.uv.push(0, 0);
+      attr.push(30, 0, 99, shade[k]);
+      if (i < nx && j < nz) st.idx.push(k, k + nx + 1, k + 1, k + 1, k + nx + 1, k + nx + 2);
+    }
+    add(st, vergeMat, 'Terrain', { aVerge: [attr, 4] });
+    root.add(buildHills(c));
   }
 
   // --- Rails de sécurité ------------------------------------------------------------------------
-  root.add(buildBarrier(c.wallL), buildBarrier(c.wallR));
+  root.add(buildBarrier(c.wallL, true), buildBarrier(c.wallR, false));
 
   // --- Décor --------------------------------------------------------------------------------------
-  root.add(buildTrees(c));
+  root.add(buildTrees(spots));
+  const tufts = new GrassTufts(c);
+  root.add(tufts.group);
   root.add(buildGantry(c));
   root.add(buildGrandstand(c, -1, -260, 140));
   root.add(buildPits(c));
   root.add(buildBoards(c));
-  return root;
+  return { group: root, tufts };
 }
 
-function buildBarrier(edge: { x: number; y: number; z: number }[]): THREE.Group {
+function buildBarrier(edge: { x: number; y: number; z: number }[], left: boolean): THREE.Group {
   const g = new THREE.Group();
   const st = new Strip();
   const N = edge.length;
-  // Deux lisses de rail (vues comme des bandes verticales), un peu à l'intérieur du bord.
-  for (const [y0, y1] of [[0.42, 0.74]]) {
-    for (let i = 0; i < N; i++) {
-      const a = edge[i], b = edge[(i + 1) % N];
-      st.quad({ x: a.x, y: a.y + y1, z: a.z }, { x: b.x, y: b.y + y1, z: b.z }, { x: a.x, y: a.y + y0, z: a.z }, { x: b.x, y: b.y + y0, z: b.z }, [0, 1], [1, 1], [0, 0], [1, 0]);
-    }
+  // Glissière à double onde : cinq facettes horizontales, tournées vers la piste.
+  const wave: [number, number][] = [[0.74, 0], [0.68, 0.045], [0.6, 0], [0.56, 0], [0.48, 0.045], [0.42, 0]];
+  const inward = edge.map((p, i) => {
+    const q = edge[(i + 1) % N], l = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+    return left ? { x: -(q.z - p.z) / l, z: (q.x - p.x) / l } : { x: (q.z - p.z) / l, z: -(q.x - p.x) / l };
+  });
+  for (let i = 0; i < N; i++) {
+    const j = (i + 1) % N;
+    const at = (e: number, [y, out]: [number, number]) => ({ x: edge[e].x + inward[e].x * out, y: edge[e].y + y, z: edge[e].z + inward[e].z * out });
+    for (let k = 0; k < wave.length - 1; k++) st.quad(at(i, wave[k]), at(j, wave[k]), at(i, wave[k + 1]), at(j, wave[k + 1]), [0, 1], [1, 1], [0, 0], [1, 0]);
   }
-  const rail = new THREE.Mesh(st.build(), new THREE.MeshStandardMaterial({ color: 0xb8bec4, metalness: 0.75, roughness: 0.38, side: THREE.DoubleSide }));
+  const rail = new THREE.Mesh(st.build(), new THREE.MeshStandardMaterial({ color: 0x9aa0a5, metalness: 0.85, roughness: 0.48, side: THREE.DoubleSide }));
   rail.castShadow = true;
   rail.receiveShadow = true;
   g.add(rail);
@@ -184,59 +254,34 @@ function buildBarrier(edge: { x: number; y: number; z: number }[]): THREE.Group 
   return g;
 }
 
-/** Pins et feuillus sur le terrain, hors des dégagements. */
-function buildTrees(c: Circuit): THREE.Group {
-  const g = new THREE.Group();
-  const count = 1400;
-  const trunk = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.18, 0.28, 3, 6), new THREE.MeshStandardMaterial({ color: 0x5a4030, roughness: 1 }), count);
-  const pineGeo = new THREE.ConeGeometry(2.4, 7.5, 8);
-  pineGeo.translate(0, 6, 0);
-  const pine = new THREE.InstancedMesh(pineGeo, new THREE.MeshStandardMaterial({ color: 0x2f5a2a, roughness: 0.95 }), count);
-  const leafGeo = new THREE.IcosahedronGeometry(3, 1);
-  leafGeo.translate(0, 5.2, 0);
-  const leaf = new THREE.InstancedMesh(leafGeo, new THREE.MeshStandardMaterial({ color: 0x4f7a32, roughness: 0.95, flatShading: true }), count);
+/** Montagnes boisées autour de la carte : ferment l'horizon. */
+function buildHills(c: Circuit): THREE.Mesh {
   const { x0, z0, x1, z1 } = c.bounds;
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
-  const color = new THREE.Color();
-  let n = 0, np = 0, nl = 0, tries = 0;
-  let hint = -1;
-  while (n < count && tries++ < count * 20) {
-    const x = x0 + Math.random() * (x1 - x0), z = z0 + Math.random() * (z1 - z0);
-    hint = c.nearest(x, z, -1);
-    const s = c.samples[hint];
-    const side = (x - s.x) * s.rx + (z - s.z) * s.rz;
-    const lim = c.def.halfWidth + KERB_W + (side < 0 ? s.runL : s.runR) + 7;
-    if (Math.abs(side) < lim || Math.hypot(x - s.x, z - s.z) < lim) continue;
-    // Bosquets : plus dense par endroits.
-    if (Math.sin(x * 0.02) * Math.cos(z * 0.025) < -0.2 && Math.random() < 0.7) continue;
-    const y = c.ground.sample(x, z).y;
-    const k = 0.75 + Math.random() * 0.6;
-    q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.random() * 6.28);
-    sc.set(k, k, k);
-    pos.set(x, y + 1.5 * k, z);
-    m.compose(pos, q, sc);
-    trunk.setMatrixAt(n, m);
-    pos.set(x, y, z);
-    m.compose(pos, q, sc);
-    color.setHSL(0.27 + Math.random() * 0.06, 0.45, 0.22 + Math.random() * 0.1);
-    if (Math.random() < 0.6) {
-      pine.setMatrixAt(np, m);
-      pine.setColorAt(np++, color);
-    } else {
-      leaf.setMatrixAt(nl, m);
-      leaf.setColorAt(nl++, color.offsetHSL(0.02, 0, 0.06));
+  const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
+  const A = 180, R = 14;
+  const st = new Strip();
+  const col: number[] = [];
+  for (let r = 0; r <= R; r++)
+    for (let a = 0; a <= A; a++) {
+      const an = ((a % A) / A) * Math.PI * 2, dx = Math.cos(an), dz = Math.sin(an);
+      const t = r / R, rim = Math.min(hx / Math.max(1e-3, Math.abs(dx)), hz / Math.max(1e-3, Math.abs(dz)));
+      const d = rim * 0.985 + t * 1900, x = cx + dx * d, z = cz + dz * d;
+      const n = noise2(x * 0.0022, z * 0.0022) + noise2(x * 0.006, z * 0.006) * 0.45 + noise2(x * 0.017, z * 0.017) * 0.16;
+      const rise = Math.min(1, t * 2.2);
+      st.pos.push(x, -4 + rise * rise * (3 - 2 * rise) * (105 + n * 95), z);
+      st.uv.push(0, 0);
+      const v = 0.75 + noise2(x * 0.021, z * 0.021) * 0.3;
+      col.push(0.05 * v, 0.075 * v, 0.034 * v);
+      if (r < R && a < A) {
+        const k = r * (A + 1) + a;
+        st.idx.push(k, k + 1, k + A + 1, k + 1, k + A + 2, k + A + 1);
+      }
     }
-    n++;
-  }
-  trunk.count = n;
-  pine.count = np;
-  leaf.count = nl;
-  for (const im of [trunk, pine, leaf]) {
-    im.castShadow = true;
-    im.receiveShadow = true;
-    g.add(im);
-  }
-  return g;
+  const g = st.build();
+  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
+  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
+  m.name = 'Montagnes';
+  return m;
 }
 
 /** Repère local d'un échantillon : origine au centre de la piste, x le long, z à droite. */
@@ -288,6 +333,7 @@ function buildGrandstand(c: Circuit, side: number, s0: number, s1: number): THRE
   const concrete = new THREE.MeshStandardMaterial({ color: 0x9c9d9f, roughness: 0.9 });
   const seats = [0x1f4fa8, 0xd7d7d7, 0xc0392b];
   // Public : petits points de couleur (texture).
+  const rnd = seeded(91);
   const cv = document.createElement('canvas');
   cv.width = 256;
   cv.height = 64;
@@ -295,8 +341,8 @@ function buildGrandstand(c: Circuit, side: number, s0: number, s1: number): THRE
   cg.fillStyle = '#3a3f4a';
   cg.fillRect(0, 0, 256, 64);
   for (let i = 0; i < 1400; i++) {
-    cg.fillStyle = `hsl(${Math.random() * 360},${40 + Math.random() * 40}%,${35 + Math.random() * 40}%)`;
-    cg.fillRect(Math.random() * 256, Math.random() * 64, 2, 3);
+    cg.fillStyle = `hsl(${rnd() * 360},${40 + rnd() * 40}%,${35 + rnd() * 40}%)`;
+    cg.fillRect(rnd() * 256, rnd() * 64, 2, 3);
   }
   const crowd = new THREE.CanvasTexture(cv);
   crowd.colorSpace = THREE.SRGBColorSpace;

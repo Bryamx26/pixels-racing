@@ -1,12 +1,13 @@
 /**
  * Retour de force des volants Logitech (G29, G27, G25, Driving Force GT / Pro) dans le
  * navigateur, par WebHID (Chrome et Edge). Le protocole est celui des volants « classiques »
- * de Logitech, documenté par le pilote Linux hid-lg4ff : une force constante recalculée
- * 60 fois par seconde, le réglage de la rotation (butée) et les LED du compte-tours du G29.
+ * de Logitech, documenté par le pilote Linux hid-lg4ff : une force constante mise à jour
+ * jusqu'à 250 fois par seconde, la rotation (butée) et les LED du compte-tours du G29.
  *
- * Le jeu calcule lui-même toutes les forces (auto-alignement des pneus, poids du volant,
- * vibreurs, chocs) : le volant ne fait que les appliquer.
+ * Le ressort de rappel interne du volant est coupé et maintenu coupé, en conduite comme dans
+ * les menus : la seule force vient du couple de direction simulé (voir ffbSignal.ts).
  */
+import { FfbSignal } from './ffbSignal';
 
 /** Sous-ensemble de WebHID utilisé ici (absent des types DOM de TypeScript). */
 interface HidDevice {
@@ -39,35 +40,20 @@ const CLASSIC = new Set([
 
 const hid = (): Hid | null => ((navigator as Navigator & { hid?: Hid }).hid ?? null);
 
-/** Ce que le jeu fournit à chaque image pour calculer la force. */
-export interface FfbFrame {
-  /** Couple d'auto-alignement du train avant (−1..1, positif = tire vers la droite). */
-  align: number;
-  /** Vitesse (m/s). */
-  speed: number;
-  /** Glissement de l'avant (1 = limite d'adhérence) : au-delà, le volant s'allège. */
-  slipFront: number;
-  /** Vitesse de rotation du volant (degrés/s), pour l'amortissement. */
-  wheelVel: number;
-  /** Angle du volant (degrés), pour le poids à l'arrêt. */
-  wheelDeg: number;
-  /** Secousses : vibreurs, herbe, terre (0..1). */
-  rough: number;
-  /** En jeu (sinon : simple ressort de rappel, comme dans les menus). */
-  driving: boolean;
-}
-
 export class WheelFfb {
   private dev: HidDevice | null = null;
   private busy = false;
   private queue: number[][] = [];
   private lastForce = -1;
   private lastLeds = -1;
-  private bump = 0;
-  private phase = 0;
-  /** Intensité générale (0..1) et sens (certains montages tirent à l'envers). */
-  strength = 0.7;
+  readonly signal = new FfbSignal();
+  /** Sens du moteur (certains montages tirent à l'envers ; détecté par `detect`). */
   invert = false;
+  /** Force envoyée au moteur (−1..1, + = droite), pour l'affichage. */
+  force = 0;
+  private active = false;
+  private keepAlive = 0;
+  private detecting = false;
   /** Rotation imposée au volant (degrés), ou null pour laisser celle du pilote Logitech. */
   range: number | null = null;
   onChange: () => void = () => {};
@@ -121,8 +107,8 @@ export class WheelFfb {
     if (!dev.opened) await dev.open();
     this.dev = dev;
     this.lastForce = this.lastLeds = -1;
-    // Ressort de rappel du volant coupé : c'est le jeu qui donne le poids du volant.
-    this.send([0xf5, 0, 0, 0, 0, 0, 0]);
+    this.springOff();
+    this.stop();
     if (this.range) this.setRange(this.range);
     this.onChange();
     return null;
@@ -133,7 +119,6 @@ export class WheelFfb {
     if (!dev) return;
     this.stop();
     this.setLeds(0);
-    this.springOn();
     await this.flush();
     this.dev = null;
     try {
@@ -161,61 +146,78 @@ export class WheelFfb {
     this.send([0xf8, 0x12, bits, 0, 0, 0, 0]);
   }
 
-  /** Coup dans le volant (choc, mur) : `power` 0..1. */
-  impact(power: number): void {
-    this.bump = Math.max(this.bump, Math.min(1, power));
+  /**
+   * Coupe le ressort de rappel interne du volant. Un G29 le remet en marche à sa connexion, et
+   * G HUB peut le réactiver : on renvoie donc l'ordre régulièrement.
+   */
+  private springOff(): void {
+    this.send([0xf5, 0, 0, 0, 0, 0, 0]);
   }
 
-  /** Ressort de rappel du volant (menus, pause). */
-  springOn(): void {
-    this.lastForce = -1;
-    this.send([0x13, 0, 0, 0, 0, 0, 0]);
-    this.send([0xfe, 0x0d, 0x03, 0x03, 0x60, 0, 0]);
-    this.send([0x14, 0, 0, 0, 0, 0, 0]);
-  }
-
-  /** Arrête la force constante. */
+  /** Arrête la force constante : le volant devient libre (jamais de recentrage). */
   stop(): void {
+    this.force = 0;
+    this.active = false;
+    this.signal.reset();
+    if (this.lastForce === 0x80) return;
     this.lastForce = 0x80;
     this.send([0x13, 0, 0, 0, 0, 0, 0]);
   }
 
-  /** Force d'essai vers la droite pendant une demi-seconde (vérifier le sens). */
-  test(): void {
-    this.send([0xf5, 0, 0, 0, 0, 0, 0]);
-    this.constant(0.45);
-    setTimeout(() => this.stop(), 500);
+  /**
+   * Trouve le sens du moteur : pousse doucement le volant et regarde de quel côté il part.
+   * `angle` lit l'angle du volant (degrés, + = droite). Le volant doit être lâché.
+   */
+  async detect(angle: () => number): Promise<string> {
+    if (!this.connected) return "Connecte d'abord le retour de force.";
+    this.detecting = true;
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    this.springOff();
+    const a0 = angle();
+    let moved = 0;
+    // Force croissante, coupée dès que le volant a bougé de 8°.
+    for (let i = 0; i < 40 && Math.abs(moved) < 8; i++) {
+      this.raw(Math.min(0.4, 0.12 + i * 0.012));
+      await wait(20);
+      moved = angle() - a0;
+    }
+    this.raw(0);
+    await wait(120);
+    this.detecting = false;
+    this.stop();
+    if (Math.abs(moved) < 3) return "Le volant n'a pas bougé : lâche-le et vérifie qu'il est alimenté.";
+    this.invert = moved < 0;
+    return `Sens réglé automatiquement (${this.invert ? 'inversé' : 'normal'}).`;
   }
 
-  private wasDriving = false;
-
-  /** Calcule et envoie la force pour cette image. */
-  update(f: FfbFrame, dt: number): void {
+  /**
+   * Un tic de la boucle de force, en conduite.
+   * @param torque couple au volant simulé (N·m, + = droite)
+   * @param wheelVel vitesse du volant physique (rad/s, + = droite)
+   */
+  update(torque: number, wheelVel: number, speed: number, dt: number): void {
+    if (this.detecting) return;
+    this.active = true;
+    this.force = this.signal.update(torque, wheelVel, speed, dt);
     if (!this.connected) return;
-    if (!f.driving) {
-      if (this.wasDriving) this.springOn();
-      this.wasDriving = false;
-      return;
+    this.keepAlive -= dt;
+    if (this.keepAlive <= 0) {
+      this.keepAlive = 2;
+      this.springOff();
     }
-    if (!this.wasDriving) this.send([0xf5, 0, 0, 0, 0, 0, 0]);
-    this.wasDriving = true;
-    // 1. Auto-alignement : le volant revient au centre et devient léger quand l'avant glisse.
-    const fade = Math.min(1, f.speed / 6);
-    let force = f.align * 0.8 * fade;
-    // 2. À l'arrêt et à basse vitesse, les pneus frottent sur le sol : volant lourd.
-    const park = 1 - fade;
-    force += -Math.sign(f.wheelDeg) * Math.min(1, Math.abs(f.wheelDeg) / 120) * 0.12 * park;
-    // 3. Amortissement (inertie de la direction), qui évite les oscillations.
-    force += -f.wheelVel * (0.0009 + 0.0012 * park);
-    // 4. Vibreurs, herbe, terre : petites secousses alternées.
-    this.phase += dt * (18 + f.speed * 0.6);
-    if (f.rough > 0) force += Math.sin(this.phase * Math.PI * 2) * 0.16 * f.rough;
-    // 5. Chocs.
-    if (this.bump > 0) {
-      force += (Math.random() < 0.5 ? -1 : 1) * this.bump * 0.7;
-      this.bump = Math.max(0, this.bump - dt * 6);
-    }
-    this.constant(Math.max(-1, Math.min(1, force * this.strength)));
+    this.constant(this.force);
+  }
+
+  get driving(): boolean {
+    return this.active;
+  }
+
+  /** Force brute vers la droite (détection), sans filtre ni inversion. */
+  private raw(level: number): void {
+    const inv = this.invert;
+    this.invert = false;
+    this.constant(level);
+    this.invert = inv;
   }
 
   private constant(level: number): void {
@@ -231,7 +233,7 @@ export class WheelFfb {
   private send(cmd: number[]): void {
     if (!this.dev?.opened) return;
     // Une seule force en attente : inutile d'envoyer les anciennes.
-    if (cmd[0] === 0x11) this.queue = this.queue.filter((c) => c[0] !== 0x11);
+    if (cmd[0] === 0x11 || cmd[0] === 0x13) this.queue = this.queue.filter((c) => c[0] !== 0x11 && c[0] !== 0x13);
     this.queue.push(cmd);
     void this.pump();
   }

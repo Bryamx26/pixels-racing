@@ -24,9 +24,9 @@ export class SedanLights {
   ) {
     if (realLights && parent) {
       for (const z of [-0.58, 0.58]) {
-        const s = new THREE.SpotLight('#eef4ff', 0, 60, 0.42, 0.5, 1.2);
+        const s = new THREE.SpotLight('#eaf1ff', 0, 160, 0.34, 0.8, 1);
         s.position.set(2.3, 0.66, z);
-        s.target.position.set(12, 0, z * 1.6);
+        s.target.position.set(40, 0, z * 3);
         parent.add(s, s.target);
         this.spots.push(s);
       }
@@ -68,17 +68,18 @@ export class SedanLights {
   private apply(): void {
     const m = this.m;
     // Feux de jour toujours allumés ; plus forts en croisement et en route.
-    m.headLed.emissiveIntensity = this.headlights ? 3 : 2;
-    m.headBeam.emissiveIntensity = this.highBeam ? 4 : this.headlights ? 2.4 : 0.15;
-    m.tail.emissiveIntensity = this.headlights ? 1.6 : 0.6;
-    m.brake.emissiveIntensity = this.brake ? 3.2 : this.headlights ? 0.6 : 0.25;
+    // Au-dessus de 1, le halo (bloom) prend le relais.
+    m.headLed.emissiveIntensity = this.headlights ? 7 : 3.2;
+    m.headBeam.emissiveIntensity = this.highBeam ? 16 : this.headlights ? 9 : 0.15;
+    m.tail.emissiveIntensity = this.headlights ? 2.6 : 0.6;
+    m.brake.emissiveIntensity = this.brake ? 9 : this.headlights ? 0.6 : 0.25;
     m.reverse.emissiveIntensity = this.reverse ? 2.6 : 0.02;
     const on = Math.floor(this.blink * 2.8) % 2 === 0;
     m.turnL.emissiveIntensity = (this.turn === 'left' || this.turn === 'hazard') && on ? 3 : 0.05;
     m.turnR.emissiveIntensity = (this.turn === 'right' || this.turn === 'hazard') && on ? 3 : 0.05;
     for (const s of this.spots) {
-      s.intensity = this.highBeam ? 60 : this.headlights ? 30 : 0;
-      s.angle = this.highBeam ? 0.5 : 0.42;
+      s.intensity = this.highBeam ? 420 : this.headlights ? 230 : 0;
+      s.angle = this.highBeam ? 0.4 : 0.34;
     }
   }
 }
