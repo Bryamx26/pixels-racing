@@ -5,6 +5,7 @@
  */
 import { clamp } from '../physics/math';
 import type { DriverInput } from '../physics/vehicle';
+import { defaultBindings, type Bindings, type KeyAction } from './bindings';
 import { shape, unshape, type TouchControls } from './touch';
 
 export interface WheelConfig {
@@ -30,6 +31,8 @@ export interface WheelConfig {
   cameraButton: number;
   resetButton: number;
   starterButton: number;
+  /** Pause (−1 : non choisi). */
+  pauseButton: number;
 }
 
 /** Logitech G29 / G920 / G923 sous Chrome et Edge (valeurs par défaut, à calibrer au besoin). */
@@ -52,6 +55,7 @@ export const G29_DEFAULT: WheelConfig = {
   cameraButton: 3,
   resetButton: 9,
   starterButton: 23,
+  pauseButton: -1,
 };
 
 const WHEEL_ID = /wheel|volant|G29|G920|G923|G27|G25|Driving Force|Thrustmaster|T300|T150|T248|TMX|T-GT|Fanatec|Moza|Simucube|046d.*c24f|046d.*c260/i;
@@ -64,6 +68,22 @@ export function isWheelPad(pad: Gamepad): boolean {
 /** Pression d'une pédale (0..1) à partir de sa valeur au repos (−1 ou 1 selon les volants). */
 export function pedal(v: number, rest: number): number {
   return clamp(Math.abs(v - rest) / (Math.abs(rest) > 0.5 ? 2 : 1), 0, 1);
+}
+
+/** Réponse des pédales : tout à zéro et 1 = course brute, telle que lue. */
+export interface PedalTuning {
+  /** Zones mortes en début de course (0..0,2). */
+  gasDead: number;
+  brakeDead: number;
+  clutchDead: number;
+  /** Progressivité du frein : au-dessus de 1, le début de course est plus doux. */
+  brakeGamma: number;
+}
+export const DEFAULT_PEDALS: PedalTuning = { gasDead: 0, brakeDead: 0, clutchDead: 0, brakeGamma: 1 };
+
+/** Applique la zone morte puis la progressivité à une course de pédale (0..1). */
+export function shapePedal(v: number, dead: number, gamma = 1): number {
+  return Math.pow(clamp((v - dead) / (1 - dead), 0, 1), gamma);
 }
 
 export function pads(): Gamepad[] {
@@ -84,11 +104,19 @@ export class Controls {
   private keys = new Set<string>();
   private pressed = new Set<string>();
   wheel: WheelConfig = { ...G29_DEFAULT };
+  pedals: PedalTuning = { ...DEFAULT_PEDALS };
+  bindings: Bindings = defaultBindings();
+  /** Sensibilité de direction (1 = volant calé 1:1 sur celui de la voiture). */
+  sensitivity = 1;
+  /** Le jeu écoute le clavier (en conduite) ; dans les menus, les touches servent à naviguer. */
+  active = false;
   /** Angle du volant physique (degrés, + = droite) et sa vitesse lissée (degrés/s). */
   wheelDeg = 0;
   wheelVel = 0;
   /** Le volant a servi à la dernière lecture. */
   usingWheel = false;
+  /** Course brute de la pédale de frein (0..1), avant zone morte et progressivité. */
+  rawBrake = 0;
   /** Un levier en H est branché (au moins un bouton de rapport configuré). */
   hasShifter = false;
   /** Rotation du volant de la voiture, butée à butée (degrés) : le volant physique y est calé 1:1. */
@@ -102,20 +130,28 @@ export class Controls {
 
   constructor() {
     addEventListener('keydown', (e) => {
+      if (!this.active) return;
+      if (Object.values(this.bindings.keys).some((c) => c.includes(e.code)) && !e.ctrlKey && !e.metaKey) e.preventDefault();
       if (e.repeat) return;
       this.keys.add(e.code);
       this.pressed.add(e.code);
-      if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(e.code)) e.preventDefault();
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.keys.clear());
   }
 
-  private key(...codes: string[]): boolean {
-    return codes.some((c) => this.keys.has(c));
+  /** Oublie les touches tenues : un appui fait dans un menu ne doit rien déclencher en piste. */
+  flush(): void {
+    this.keys.clear();
+    this.pressed.clear();
+    this.prevButtons.clear();
   }
-  private hit(...codes: string[]): boolean {
-    return codes.some((c) => this.pressed.has(c));
+
+  private key(a: KeyAction): boolean {
+    return this.bindings.keys[a].some((c) => this.keys.has(c));
+  }
+  private hit(a: KeyAction): boolean {
+    return this.bindings.keys[a].some((c) => this.pressed.has(c));
   }
 
   /**
@@ -128,8 +164,8 @@ export class Controls {
     const input: DriverInput = { steer: 0, throttle: 0, brake: 0, clutch: 0, handbrake: 0, hGear: null, shiftUp: false, shiftDown: false, starter: false };
     const actions: Actions = { camera: false, reset: false, pause: false, hud: false, lights: false, repair: false, look: 0 };
 
-    // --- Clavier (touches par position : ZQSD sur AZERTY, WASD sur QWERTY) ---
-    const kl = this.key('KeyA', 'ArrowLeft'), kr = this.key('KeyD', 'ArrowRight');
+    // --- Clavier (touches par position, réassignables : voir bindings.ts) ---
+    const kl = this.key('left'), kr = this.key('right');
     const v = Math.abs(speed);
     // Braquage qui donne ~1,1 g à cette vitesse, plus une marge pour la dérive.
     const assistMax = clamp((((wheelbase * 9.81 * 1.1) / Math.max(v * v, 1) + 0.09) / lockRad), 0.12, 1);
@@ -142,21 +178,21 @@ export class Controls {
       this.kbSteer += clamp(target * assistMax - this.kbSteer, -rate * dt, rate * dt);
     } else this.kbSteer = column;
     let steer = this.kbSteer;
-    let throttle = this.key('KeyW', 'ArrowUp') ? 1 : 0;
-    let brake = this.key('KeyS', 'ArrowDown') ? 1 : 0;
-    let handbrake = this.key('Space') ? 1 : 0;
-    let clutch = this.key('ShiftLeft') ? 1 : 0;
-    input.shiftUp = this.key('KeyE');
-    input.shiftDown = this.key('KeyQ');
-    input.starter = this.key('KeyI');
-    actions.camera = this.hit('KeyC');
-    actions.reset = this.hit('KeyR');
-    actions.pause = this.hit('Escape', 'KeyP');
-    actions.hud = this.hit('KeyH');
-    actions.lights = this.hit('KeyL');
-    actions.repair = this.hit('Backspace');
-    actions.look = (this.key('KeyX') ? 1 : 0) - (this.key('KeyZ') ? 1 : 0);
-    if (this.key('KeyV')) actions.look = 2;
+    let throttle = this.key('throttle') ? 1 : 0;
+    let brake = this.key('brake') ? 1 : 0;
+    let handbrake = this.key('handbrake') ? 1 : 0;
+    let clutch = this.key('clutch') ? 1 : 0;
+    input.shiftUp = this.key('shiftUp');
+    input.shiftDown = this.key('shiftDown');
+    input.starter = this.key('starter');
+    actions.camera = this.hit('camera');
+    actions.reset = this.hit('reset');
+    actions.pause = this.hit('pause');
+    actions.hud = this.hit('hud');
+    actions.lights = this.hit('lights');
+    actions.repair = this.hit('repair');
+    actions.look = (this.key('lookRight') ? 1 : 0) - (this.key('lookLeft') ? 1 : 0);
+    if (this.key('lookBack')) actions.look = 2;
 
     // --- Écran tactile ---
     if (t) {
@@ -166,7 +202,7 @@ export class Controls {
         steer = shape(t.steer) * reach;
         hands = 'driver';
       }
-      t.draw(clamp(unshape(column / reach), -1, 1));
+      t.draw(clamp(unshape(column / (reach * this.sensitivity)), -1, 1));
       throttle = Math.max(throttle, t.throttle);
       brake = Math.max(brake, t.brake);
       if (t.held.has('handbrake')) handbrake = 1;
@@ -187,7 +223,8 @@ export class Controls {
       const btn = (i: number) => (i >= 0 ? (pad.buttons[i]?.value ?? 0) : 0);
       const was = this.prevButtons.get(pad.index) ?? [];
       const now = pad.buttons.map((b) => b.pressed || b.value > 0.5);
-      const edge = (i: number) => i >= 0 && !!now[i] && !was[i];
+      // Premier relevé après un menu : un bouton encore tenu ne compte pas comme un appui.
+      const edge = (i: number) => i >= 0 && !!now[i] && was.length > 0 && !was[i];
       this.prevButtons.set(pad.index, now);
       const w = this.wheel;
       if (isWheelPad(pad) && w.enabled) {
@@ -202,9 +239,11 @@ export class Controls {
         this.usingWheel = true;
         steer = deg;
         hands = 'position';
-        throttle = Math.max(throttle, pedal(pad.axes[w.gasAxis] ?? w.gasRest, w.gasRest));
-        brake = Math.max(brake, pedal(pad.axes[w.brakeAxis] ?? w.brakeRest, w.brakeRest));
-        if (w.clutchAxis >= 0 && w.clutchAxis < pad.axes.length) clutch = Math.max(clutch, pedal(pad.axes[w.clutchAxis], w.clutchRest));
+        const p = this.pedals;
+        throttle = Math.max(throttle, shapePedal(pedal(pad.axes[w.gasAxis] ?? w.gasRest, w.gasRest), p.gasDead));
+        this.rawBrake = pedal(pad.axes[w.brakeAxis] ?? w.brakeRest, w.brakeRest);
+        brake = Math.max(brake, shapePedal(this.rawBrake, p.brakeDead, p.brakeGamma));
+        if (w.clutchAxis >= 0 && w.clutchAxis < pad.axes.length) clutch = Math.max(clutch, shapePedal(pedal(pad.axes[w.clutchAxis], w.clutchRest), p.clutchDead));
         const gears = w.gearButtons;
         this.hasShifter = gears.some((b) => b >= 0 && b < pad.buttons.length);
         if (this.hasShifter) {
@@ -220,6 +259,7 @@ export class Controls {
         input.starter ||= btn(w.starterButton) > 0.5;
         actions.camera ||= edge(w.cameraButton);
         actions.reset ||= edge(w.resetButton);
+        actions.pause ||= edge(w.pauseButton);
         continue;
       }
       if (pad.mapping !== 'standard') continue;
@@ -230,21 +270,22 @@ export class Controls {
         steer = sx * assistMax * 1.15;
         hands = 'driver';
       }
-      throttle = Math.max(throttle, btn(7));
-      brake = Math.max(brake, btn(6));
-      handbrake = Math.max(handbrake, btn(0));
-      input.shiftUp ||= btn(5) > 0.5;
-      input.shiftDown ||= btn(4) > 0.5;
-      clutch = Math.max(clutch, btn(2));
-      actions.camera ||= edge(3);
-      actions.reset ||= edge(8);
-      actions.pause ||= edge(9);
+      const b = this.bindings.pad;
+      throttle = Math.max(throttle, btn(b.throttle));
+      brake = Math.max(brake, btn(b.brake));
+      handbrake = Math.max(handbrake, btn(b.handbrake));
+      input.shiftUp ||= btn(b.shiftUp) > 0.5;
+      input.shiftDown ||= btn(b.shiftDown) > 0.5;
+      clutch = Math.max(clutch, btn(b.clutch));
+      actions.camera ||= edge(b.camera);
+      actions.reset ||= edge(b.reset);
+      actions.pause ||= edge(b.pause);
       actions.look = actions.look || (pad.axes[2] ?? 0);
     }
     if (this.usingWheel) {
       // Volant : degrés → fraction de la rotation du volant de la voiture.
-      input.steer = clamp(steer / (this.carLockDeg / 2), -1, 1);
-    } else input.steer = clamp(steer, -1, 1);
+      input.steer = clamp((steer / (this.carLockDeg / 2)) * this.sensitivity, -1, 1);
+    } else input.steer = clamp(steer * this.sensitivity, -1, 1);
     input.hands = hands;
     input.throttle = throttle;
     input.brake = brake;

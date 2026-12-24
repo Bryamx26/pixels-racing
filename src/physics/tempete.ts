@@ -147,3 +147,7 @@ export const TEMPETE: CarSpec = {
   diffCenter: { viscous: 120, preload: 60, powerLock: 0.25 },
   aero: { cdA: 0.82, liftFront: 0.04, liftRear: 0.06 },
 };
+
+/** Mesures sur asphalte plat, affichées au garage et vérifiées par les tests (tests/interface.ts). */
+export const TOP_SPEED_KMH = 334;
+export const ZERO_TO_100_S = 3.9;

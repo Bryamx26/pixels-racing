@@ -51,9 +51,34 @@ export interface Assists {
   abs: boolean;
   tcs: boolean;
   drive: Drive;
+  /** Assistance de direction (0..1) : 0,5 = celle de la voiture, plus = volant plus léger. */
+  steerAssist: number;
+  /** Retour automatique du volant (0..1), en plus des pneus. À 0, aucun ressort n'est ajouté. */
+  autoCenter: number;
 }
 
-export const DEFAULT_ASSISTS: Assists = { gearbox: 'auto', autoClutch: true, abs: true, tcs: false, drive: 'AWD' };
+export const DEFAULT_ASSISTS: Assists = { gearbox: 'auto', autoClutch: true, abs: true, tcs: false, drive: 'AWD', steerAssist: 0.5, autoCenter: 0 };
+
+/** Couple du retour automatique à fond (N·m par radian de volant, puis plafond). */
+const CENTER_K = 2.2, CENTER_MAX = 3.5;
+
+/** Variables simples de la voiture, à garder pour reprendre une session. */
+const STATE = [
+  'gear', 'targetGear', 'shiftTimer', 'reverseTimer', 'shiftCooldown', 'clutchEngage', 'clutchTorque', 'grinding', 'throttleOut', 'steerInput', 'steerVel',
+  'engineDamage', 'scrape', 'steerTorque', 'handTorque', 'torqueSum', 'time', 'carry', 'prevShiftUp', 'prevShiftDown',
+] as const;
+
+/** État complet de la voiture à un instant (voir `save` et `restore`). */
+export interface VehicleState {
+  values: Record<string, unknown>;
+  pos: V3;
+  rot: Quat;
+  vel: V3;
+  angVel: V3;
+  wheels: WheelState[];
+  engine: Partial<Engine>;
+  nodes: [number, number, number][];
+}
 
 export interface WheelState {
   /** Point d'attache de la suspension, repère du modèle. */
@@ -253,6 +278,34 @@ export class Vehicle {
     for (const n of this.nodes) n.dx = n.dy = n.dz = 0;
     for (const w of this.wheels) w.toe = 0;
     this.engineDamage = 0;
+    this.deformDirty = true;
+  }
+
+  /** Copie tout l'état : une session quittée reprend exactement au même instant. */
+  save(): VehicleState {
+    const all = this as unknown as Record<string, unknown>;
+    return {
+      values: Object.fromEntries(STATE.map((k) => [k, all[k]])),
+      pos: this.pos.clone(),
+      rot: this.rot.clone(),
+      vel: this.vel.clone(),
+      angVel: this.angVel.clone(),
+      wheels: this.wheels.map((w) => ({ ...w })),
+      engine: { ...this.engine },
+      nodes: this.nodes.map((n) => [n.dx, n.dy, n.dz]),
+    };
+  }
+
+  restore(s: VehicleState): void {
+    Object.assign(this, s.values);
+    this.pos = s.pos.clone();
+    this.rot = s.rot.clone();
+    this.vel = s.vel.clone();
+    this.angVel = s.angVel.clone();
+    s.wheels.forEach((w, i) => Object.assign(this.wheels[i], w));
+    Object.assign(this.engine, s.engine);
+    s.nodes.forEach(([dx, dy, dz], i) => Object.assign(this.nodes[i], { dx, dy, dz }));
+    this.impacts.length = 0;
     this.deformDirty = true;
   }
 
@@ -625,8 +678,10 @@ export class Vehicle {
       w.angle += w.omega * dt;
     }
     // Crémaillère → direction assistée → volant. L'amortissement est celui de la colonne.
-    const assist = st.assistLow + (st.assistHigh - st.assistLow) * clamp(Math.abs(speedX) / 50, 0, 1);
+    const assist = (st.assistLow + (st.assistHigh - st.assistLow) * clamp(Math.abs(speedX) / 50, 0, 1)) * (0.5 + this.assists.steerAssist);
     this.handTorque = -rack / steerRatio / assist - this.steerVel * st.damping;
+    // Retour automatique, seulement si le joueur l'a demandé : ce couple ne vient pas des pneus.
+    if (this.assists.autoCenter > 0) this.handTorque -= clamp(this.steerInput * steerRatio * st.maxAngle * CENTER_K, -CENTER_MAX, CENTER_MAX) * this.assists.autoCenter;
 
     // --- Aérodynamique ---------------------------------------------------------------------------
     const v2 = this.vel.dot(this.vel);

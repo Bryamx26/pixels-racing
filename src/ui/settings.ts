@@ -1,8 +1,10 @@
-import { G29_DEFAULT, type WheelConfig } from '../input/controls';
+import { mergeBindings, type Bindings } from '../input/bindings';
+import { DEFAULT_PEDALS, G29_DEFAULT, type PedalTuning, type WheelConfig } from '../input/controls';
 import { coarsePointer, TOUCH_DEFAULT, type TouchConfig } from '../input/touch';
 import { DEFAULT_TUNING, type FfbTuning } from '../input/ffbSignal';
 import type { Ambiance, Quality } from '../render/scene';
 import { DEFAULT_ASSISTS, type Assists } from '../physics/vehicle';
+import { decodeLap, encodeLap, type BestLap } from './telemetry';
 
 /** Réglages du joueur, gardés dans le navigateur. */
 export interface Settings {
@@ -18,7 +20,25 @@ export interface Settings {
   quality: Quality;
   ambiance: Ambiance;
   volume: number;
+  /** Sensibilité de direction (1 = 1:1). */
+  sensitivity: number;
+  pedals: PedalTuning;
+  bindings: Bindings;
+  /** Limite affichée au tableau de bord (km/h) ; 0 = aucune. */
+  speedLimit: number;
+  /** Couleur de la carrosserie. */
+  paint: string;
+  /** Mode libre : ni chrono, ni record. */
+  free: boolean;
 }
+
+/** Peintures du garage ; la première est celle d'origine. */
+export const PAINTS: { name: string; color: string }[] = [
+  { name: 'Bleu orage', color: '#0c4fdc' },
+  { name: 'Violet', color: '#6a34d6' },
+  { name: 'Rouge', color: '#c4231b' },
+  { name: 'Gris nuit', color: '#3a3a42' },
+];
 
 const KEY = 'pixels-racing.settings.v2';
 
@@ -36,18 +56,39 @@ export function defaultSettings(): Settings {
     quality: coarsePointer() ? 'low' : 'high',
     ambiance: 'afternoon',
     volume: 80,
+    sensitivity: 1,
+    pedals: { ...DEFAULT_PEDALS },
+    bindings: mergeBindings(),
+    speedLimit: 130,
+    paint: PAINTS[0].color,
+    free: false,
   };
 }
 
-export function loadSettings(): Settings {
-  const d = defaultSettings();
+/** Complète des réglages enregistrés (même anciens) avec les valeurs d'origine. */
+export function mergeSettings(raw: string | null, d: Settings): Settings {
   try {
-    const raw = localStorage.getItem(KEY);
-    if (!raw) return d;
-    const s = JSON.parse(raw) as Partial<Settings>;
-    return { ...d, ...s, assists: { ...d.assists, ...s.assists }, wheel: { ...d.wheel, ...s.wheel }, ffb: { ...d.ffb, ...s.ffb }, touch: { ...d.touch, ...s.touch } };
+    const s = JSON.parse(raw ?? '{}') as Partial<Settings>;
+    return {
+      ...d,
+      ...s,
+      assists: { ...d.assists, ...s.assists },
+      wheel: { ...d.wheel, ...s.wheel },
+      ffb: { ...d.ffb, ...s.ffb },
+      touch: { ...d.touch, ...s.touch },
+      pedals: { ...d.pedals, ...s.pedals },
+      bindings: mergeBindings(s.bindings),
+    };
   } catch {
     return d;
+  }
+}
+
+export function loadSettings(): Settings {
+  try {
+    return mergeSettings(localStorage.getItem(KEY), defaultSettings());
+  } catch {
+    return defaultSettings();
   }
 }
 
@@ -60,13 +101,22 @@ export function saveSettings(s: Settings): void {
 }
 
 const BEST = 'pixels-racing.best.';
-export function loadBest(track: string): number | null {
-  const v = Number(localStorage.getItem(BEST + track));
-  return v > 0 ? v : null;
-}
-export function saveBest(track: string, t: number): void {
+const TRACE = 'pixels-racing.trace.';
+/** Record et sa trace ; un ancien record sans trace reste valable (lap = null). */
+export function loadBest(track: string, size: number): { t: number | null; lap: BestLap | null } {
   try {
-    localStorage.setItem(BEST + track, String(t));
+    const v = Number(localStorage.getItem(BEST + track));
+    const t = v > 0 ? v : null;
+    const lap = decodeLap(localStorage.getItem(TRACE + track), size);
+    return { t, lap: lap && t !== null && Math.abs(lap.t - t) < 0.002 ? lap : null };
+  } catch {
+    return { t: null, lap: null };
+  }
+}
+export function saveBest(track: string, lap: BestLap): void {
+  try {
+    localStorage.setItem(BEST + track, String(lap.t));
+    localStorage.setItem(TRACE + track, encodeLap(lap));
   } catch {
     /* rien */
   }
