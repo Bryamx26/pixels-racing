@@ -66,6 +66,9 @@ export interface GraphicsOptions {
 const SHADOW_HALF = 58, SHADOW_AHEAD = 34;
 
 export class GameScene {
+  /** Points de caméra de la voiture en jeu (repère du modèle) et position de la vue pare-chocs. */
+  cams: { driver: { x: number; y: number; z: number }; hood: { x: number; y: number; z: number } } = VEHICLE_DATA.cameras;
+  bumperX = 2.35;
   readonly renderer: THREE.WebGLRenderer;
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
@@ -264,9 +267,9 @@ export class GameScene {
     this.lookSmooth += (this.look - this.lookSmooth) * (1 - Math.exp(-dt * 12));
     const cam = this.camera, origin = this.origin;
     if (this.mode === 'cockpit' || this.mode === 'hood' || this.mode === 'bumper') {
-      const cams = VEHICLE_DATA.cameras;
+      const cams = this.cams;
       const p = this.mode === 'cockpit' ? cams.driver : this.mode === 'hood' ? cams.hood : null;
-      this.v1.set(p?.x ?? 2.35, p?.y ?? 0.55, p?.z ?? 0).applyQuaternion(this.q).add(origin);
+      this.v1.set(p?.x ?? this.bumperX, p?.y ?? 0.55, p?.z ?? 0).applyQuaternion(this.q).add(origin);
       cam.position.copy(this.v1);
       const yaw = this.look === 2 ? Math.PI : -Math.min(1, this.lookSmooth) * 1.2;
       this.v2.set(Math.cos(yaw), -0.04, -Math.sin(yaw)).applyQuaternion(this.q).add(cam.position);

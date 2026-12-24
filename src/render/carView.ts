@@ -1,11 +1,13 @@
 /**
- * La Tempête à l'écran : modèle 3D d'origine (src/vehicles/sportSedan), posé sur la simulation.
+ * La voiture à l'écran (Tempête ou Rafale R5, src/vehicles), posée sur la simulation.
  * Caisse placée par le corps rigide, roues au bout de leur suspension, braquage, rotation,
  * feux, et carrosserie déformée par les nœuds de la carrosserie physique (softbody.ts).
  */
 import * as THREE from 'three';
 import type { Vehicle } from '../physics/vehicle';
+import type { CarId } from '../cars';
 import { createSportSedan, type SportSedan } from '../vehicles/sportSedan';
+import { createRallyHatch } from '../vehicles/rallyHatch';
 
 interface Deformable {
   attr: THREE.BufferAttribute;
@@ -27,8 +29,8 @@ export class CarView {
   /** La déformation du maillage est recalculée au plus ~15 fois par seconde. */
   private deformWait = 0;
 
-  constructor(private car: Vehicle) {
-    this.sedan = createSportSedan({ quality: 'high', lodDistances: [40, 120], realLights: true });
+  constructor(private car: Vehicle, model: CarId = 'tempete') {
+    this.sedan = model === 'rafale' ? createRallyHatch({ realLights: true }) : createSportSedan({ quality: 'high', lodDistances: [40, 120], realLights: true });
     this.group = this.sedan.group;
     this.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;

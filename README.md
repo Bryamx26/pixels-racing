@@ -1,7 +1,7 @@
 # Pixels Racing — simulation
 
 Simulation de conduite en 3D dans le navigateur, en solo : la **Tempête** (berline sportive
-de 632 ch) sur le circuit du **Val d'Orage**, avec une physique de véhicule réaliste, une
+de 632 ch) sur le circuit du **Val d'Orage**, et un **mode rallye** en **Rafale R5** sur une spéciale en terre, avec une physique de véhicule réaliste, une
 carrosserie qui se déforme dans les chocs et la prise en charge d'un vrai volant
 (Logitech G29 avec pédalier, levier en H et retour de force).
 
@@ -52,6 +52,30 @@ Val d'Orage : 2,9 km, 32 m de dénivelé, grande ligne droite, épingle en desce
 montée, bosse, chicane. La chaussée, les vibreurs, les dégagements, les murs et le terrain
 sont tous générés depuis une ligne centrale (`VAL_DORAGE` dans `circuit.ts`) : ajouter un
 circuit = ajouter une liste de points.
+
+## Mode rallye
+
+Accueil → **Mode rallye** : la **Spéciale des Crêtes** (4,2 km de piste en terre étroite dans la
+forêt, 31 m de dénivelé, trois épingles et des lacets en descente) au volant de la **Rafale R5**.
+On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture au garage.
+
+- **Rafale R5** (`src/vehicles/rallyHatch`, `src/physics/rafale.ts`) : citadine de rallye
+  cinq portes refaite d'après la planche de décoration envoyée (vues de côté, de dessus, de
+  face et d'arrière). La carrosserie est relevée sur ces vues et la décoration est la planche
+  elle-même, ramenée à la palette de la voiture, sans les marques ni les logos, avec le lettrage
+  du jeu (`tools/livery/build_livery.py` refait `livery.png`). Physique R5 : 1 230 kg, 1,6 l turbo
+  de 303 ch et 420 N·m, séquentielle 5 rapports, 4 roues motrices à autobloquants, pneus terre,
+  frein à main hydraulique, cage de sécurité dans l'habitacle.
+- **Terre** : nouvelle surface (`Surface.Dirt`) avec son micro-relief (ornières, cailloux) ; les
+  pneus terre y accrochent mieux que des pneus sport (test : 0,81 g contre 0,71 g).
+- **Copilote** (`src/ui/paceNotes.ts`) : les virages sont relevés sur le tracé et annoncés
+  environ 3,5 s avant, à l'écran et à voix haute (« Gauche 3 long, puis droite épingle »).
+  Échelle de 6 (presque à fond) à 1, puis épingle.
+- Les records de la Rafale sont gardés à part de ceux de la Tempête.
+
+![Mode rallye](docs/rallye-depart.jpg)
+![Rafale R5 au garage](docs/rallye-garage.jpg)
+![Spéciale des Crêtes](docs/rallye-speciale.jpg)
 
 ## Volant Logitech G29
 
@@ -132,7 +156,9 @@ L phares · H tableau de bord · Retour arrière réparer · Échap pause.
 src/physics   simulation (sans Three.js, testée sous Node)
 src/track     génération du circuit
 src/render    scène Three.js, circuit, voiture déformable, caméras
-src/vehicles  modèle 3D de la Tempête (conservé de la version précédente)
+src/vehicles  modèles 3D : Tempête (sportSedan) et Rafale R5 (rallyHatch)
+src/cars.ts   fiches des voitures (physique, modèle, caméras, garage)
+tools/livery  construction de la décoration de la Rafale depuis la planche
 src/input     volant / manette / clavier, retour de force WebHID
 src/audio     sons synthétisés
 src/ui        tableau de bord, navigation, chronos, réglages, calibrage

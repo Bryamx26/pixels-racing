@@ -21,6 +21,13 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
     void game.start();
   };
   $('continue').onclick = () => game.resume();
+  // Mode rallye : la spéciale en Rafale R5. Sur une autre épreuve, on y passe d'abord.
+  $('rallyMode').onclick = () => {
+    if (circuit.def.rally) {
+      settings.free = false;
+      void game.start();
+    } else game.change({ event: 'cretes', car: 'rafale' });
+  };
 
   const ask = (on: boolean) => {
     $('exitAsk').hidden = !on;
@@ -68,7 +75,9 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
       refresh();
       $('exitAsk').hidden = true;
       for (const e of $$('#home > :not(#exitAsk)')) e.inert = false;
-      $('playTrack').textContent = circuit.def.name;
+      $('playTrack').textContent = `${circuit.def.name}, ${game.def.name}`;
+      $('homeCar').textContent = game.def.name;
+      $('rallyInfo').textContent = circuit.def.rally ? 'Spéciale des Crêtes, prête' : 'Spéciale des Crêtes, Rafale R5';
       $('homeLight').textContent = LIGHTS.find((l) => l.id === settings.ambiance)!.name;
       const go = $<HTMLButtonElement>('continue');
       go.disabled = !game.paused();

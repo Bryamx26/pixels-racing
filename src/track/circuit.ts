@@ -15,6 +15,8 @@ export interface CircuitDef {
   points: Ctrl[];
   /** Demi-largeur de la chaussée (m). */
   halfWidth: number;
+  /** Spéciale de rallye : route en terre, accotements meubles, ni vibreurs ni bacs à graviers. */
+  rally?: boolean;
 }
 
 /**
@@ -55,6 +57,30 @@ export const VAL_DORAGE: CircuitDef = {
     [-450, 0, 0],
   ],
 };
+
+/**
+ * « Spéciale des Crêtes » : spéciale de rallye en boucle, ~4,2 km de piste en terre étroite
+ * (7 m) dans la forêt : départ en montée, épingles, crête rapide à 31 m, lacets en descente,
+ * enchaînements aveugles et longue descente vers l'arrivée.
+ */
+export const CRETES: CircuitDef = {
+  name: 'Spéciale des Crêtes',
+  halfWidth: 3.5,
+  rally: true,
+  points: [
+    [-150, 0, 0, 4], [0, 0, 0, 4], [120, -10, 2, 4], [200, -60, 5, 4], [225, -150, 8, 4], [240, -186, 9, 4], [270, -194, 9.5, 4], [293, -172, 10, 4], [302, -136, 11, 4], [340, -110, 12, 4], [400, -122, 13, 4],
+    [430, -80, 15, 4], [520, -60, 18, 4], [600, -110, 20, 4], [640, -200, 22, 5], [600, -280, 24, 5], [520, -300, 25, 4],
+    [470, -360, 27, 4], [500, -440, 30, 5], [590, -470, 31, 4], [680, -430, 30, 4], [760, -380, 28, 4], [830, -335, 26, 4],
+    [858, -305, 25.5, 4], [848, -278, 25, 4], [810, -272, 24.5, 4], [786, -252, 24, 4], [800, -226, 23.5, 4], [862, -218, 23, 4],
+    [888, -196, 22.5, 4], [878, -168, 22, 4], [846, -152, 21.5, 4], [852, -126, 21, 4], [900, -105, 20, 5], [880, -20, 16, 4], [800, 40, 12, 4], [720, 30, 10, 4], [650, 80, 9, 4],
+    [640, 160, 8, 5], [700, 230, 7, 4], [680, 310, 6, 4], [590, 330, 5, 4], [500, 290, 4, 4], [420, 320, 3, 4],
+    [330, 380, 4, 4], [230, 360, 5, 4], [150, 300, 4, 5], [80, 330, 3, 4], [-20, 380, 3, 4], [-120, 340, 2, 4],
+    [-200, 260, 1, 5], [-230, 160, 1, 4], [-290, 90, 0, 4], [-280, 20, 0, 4],
+  ],
+};
+
+export const CIRCUITS = { valdorage: VAL_DORAGE, cretes: CRETES } as const;
+export type CircuitId = keyof typeof CIRCUITS;
 
 export interface Sample {
   x: number;
@@ -165,7 +191,7 @@ export class Circuit {
       const tx = Math.cos(h), tz = Math.sin(h);
       const c = curv[i];
       // Vibreurs dans les virages serrés, à la corde et à l'extérieur de la sortie.
-      const tight = Math.abs(c) > 1 / 140;
+      const tight = !def.rally && Math.abs(c) > 1 / 140;
       const run = p.run;
       this.samples.push({
         x: p.x,
@@ -181,10 +207,10 @@ export class Circuit {
         kerbL: tight,
         kerbR: tight,
         // Plus de dégagement à l'extérieur des virages.
-        runL: c < 0 ? run : Math.max(5, run * 0.45),
-        runR: c > 0 ? run : Math.max(5, run * 0.45),
-        gravelL: c < -1 / 220,
-        gravelR: c > 1 / 220,
+        runL: def.rally ? run : c < 0 ? run : Math.max(5, run * 0.45),
+        runR: def.rally ? run : c > 0 ? run : Math.max(5, run * 0.45),
+        gravelL: !def.rally && c < -1 / 220,
+        gravelR: !def.rally && c > 1 / 220,
       });
     }
     // Le dégagement varie doucement.
@@ -261,6 +287,23 @@ export class Circuit {
 
   /** Profil en travers : bords des bandes (u, m depuis le centre ; h, hauteur relative ; surface à droite du bord). */
   profile(s: Sample, hw = this.def.halfWidth): { u: number; h: number; surf: Surface }[] {
+    if (this.def.rally) {
+      // Route en terre bombée, accotements de terre meuble plus bas, fossé herbeux, talus.
+      const outL = hw + KERB_W + s.runL, outR = hw + KERB_W + s.runR, K = KERB_W, D = Surface.Dirt;
+      return [
+        { u: -outL, h: 0.1, surf: Surface.Grass },
+        { u: -hw - K - 0.9, h: -0.22, surf: Surface.Grass },
+        { u: -hw - K, h: -0.08, surf: D },
+        { u: -hw - K / 2, h: -0.04, surf: D },
+        { u: -hw, h: 0, surf: D },
+        { u: 0, h: 0.05, surf: D },
+        { u: hw, h: 0, surf: D },
+        { u: hw + K / 2, h: -0.04, surf: D },
+        { u: hw + K, h: -0.08, surf: Surface.Grass },
+        { u: hw + K + 0.9, h: -0.22, surf: Surface.Grass },
+        { u: outR, h: 0.1, surf: Surface.Grass },
+      ];
+    }
     const outL = hw + KERB_W + s.runL, outR = hw + KERB_W + s.runR;
     const K = KERB_W;
     const edge = (gravel: boolean) => (gravel ? Surface.Gravel : Surface.Grass);
@@ -280,6 +323,11 @@ export class Circuit {
       { u: hw + K + 0.8, h: -0.1, surf: edge(s.gravelR) },
       { u: outR, h: -0.15, surf: Surface.Grass },
     ];
+  }
+
+  /** Bombé de la chaussée (m au-dessus des bords) : seule la route en terre en a un. */
+  crown(u: number): number {
+    return this.def.rally ? 0.05 * Math.max(0, 1 - Math.abs(u) / this.def.halfWidth) : 0;
   }
 
   /** Point à la distance latérale `u` (+ = droite) de l'échantillon, avec dévers. */

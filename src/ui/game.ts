@@ -1,4 +1,5 @@
 /** Ce que les écrans voient du jeu : l'état réel de la simulation et les actions possibles. */
+import type { CarDef, CarId } from '../cars';
 import type { WheelFfb } from '../input/ffb';
 import type { Controls } from '../input/controls';
 import type { TouchControls } from '../input/touch';
@@ -6,7 +7,7 @@ import type { Vehicle } from '../physics/vehicle';
 import type { CarView } from '../render/carView';
 import type { LightShots } from '../render/lightShots';
 import type { GameScene } from '../render/scene';
-import type { Circuit } from '../track/circuit';
+import type { Circuit, CircuitId } from '../track/circuit';
 import type { Hud } from './hud';
 import type { Nav } from './nav';
 import type { Settings } from './settings';
@@ -37,6 +38,10 @@ export interface Game {
   paused(): boolean;
   /** Cherche de quel côté pousse le moteur du volant ; renvoie le résultat en clair. */
   detect(): Promise<string>;
+  /** Voiture en jeu. */
+  def: CarDef;
+  /** Change de voiture ou d'épreuve (la page se recharge sur le même écran). */
+  change(p: { car?: CarId; event?: CircuitId }): void;
 }
 
 /** Un écran : `show` à l'ouverture, `refresh` quand un périphérique change, `frame` à chaque image. */

@@ -21,11 +21,13 @@ export class SedanLights {
     private m: SedanMaterials,
     parent: THREE.Object3D | null = null,
     realLights = false,
+    /** Position du projecteur droit (le gauche est symétrique). */
+    head: { x: number; y: number; z: number } = { x: 2.3, y: 0.66, z: 0.58 },
   ) {
     if (realLights && parent) {
-      for (const z of [-0.58, 0.58]) {
+      for (const z of [-head.z, head.z]) {
         const s = new THREE.SpotLight('#eaf1ff', 0, 160, 0.34, 0.8, 1);
-        s.position.set(2.3, 0.66, z);
+        s.position.set(head.x, head.y, z);
         s.target.position.set(40, 0, z * 3);
         parent.add(s, s.target);
         this.spots.push(s);

@@ -3,7 +3,10 @@
  * Chaque test vérifie un comportement mesurable d'une vraie voiture de ce gabarit.
  */
 import { flatGround, Surface } from '../src/physics/ground';
-import { Circuit, VAL_DORAGE } from '../src/track/circuit';
+import { Circuit, CRETES, VAL_DORAGE } from '../src/track/circuit';
+import { RAFALE } from '../src/physics/rafale';
+import { corners } from '../src/ui/paceNotes';
+import type { CarSpec } from '../src/physics/tempete';
 import { TEMPETE } from '../src/physics/tempete';
 import { NO_INPUT, Vehicle, type DriverInput } from '../src/physics/vehicle';
 
@@ -163,6 +166,59 @@ const reach = (car: Vehicle, kmh: number) => run(car, 60, { throttle: 1 }, () =>
   const off = (car.pos.x - s.x) * s.rx + (car.pos.z - s.z) * s.rz;
   const lim = c.def.halfWidth + 1.3 + Math.max(s.runL, s.runR);
   check('Rails de sécurité', Math.abs(off) < lim + 0.5 && car.engineDamage > 0, `écart ${off.toFixed(1)} m (mur à ${lim.toFixed(1)} m), moteur ${(car.engineDamage * 100).toFixed(0)} %`);
+}
+
+// 11. Rallye : la Rafale R5 tient mieux la terre que la Tempête (pneus terre, 4 roues motrices).
+{
+  // Volant fixe, gaz de plus en plus ouverts : accélération latérale maxi tenue avant la glisse.
+  const grip = (spec: CarSpec) => {
+    const car = new Vehicle(spec, flatGround(4000, Surface.Dirt));
+    car.reset(0, 0, 0);
+    let best = 0;
+    for (let t = 0; t < 40; t += 1 / 60) {
+      const v = car.vel.length();
+      const target = 6 + t * 0.6;
+      car.update(1 / 60, { ...NO_INPUT, steer: 0.12 * (900 / spec.steering.lockDeg), throttle: Math.max(0, Math.min(1, (target - v) * 0.4)) });
+      const slip = Math.abs(Math.atan2(car.vel.dot(car.right), car.vel.dot(car.forward)));
+      if (v > 5 && slip > 0.12) break;
+      best = Math.max(best, Math.abs(car.angVel.y) * v);
+    }
+    return best / 9.81;
+  };
+  const r = grip(RAFALE), tp = grip(TEMPETE);
+  check('Terre : adhérence latérale', r > tp + 0.03 && r > 0.55, `Rafale ${r.toFixed(2)} g, Tempête ${tp.toFixed(2)} g`);
+}
+// 12. Spéciale des Crêtes : tracé en terre, notes du copilote, et un tour au pilote automatique.
+{
+  const c = new Circuit(CRETES);
+  const N = c.samples.length;
+  const s0 = c.samples[0];
+  const surf = c.ground.sample(s0.x, s0.z, s0.y + 2).surface;
+  const notes = corners(c);
+  const hair = notes.filter((n) => n.call.includes('épingle')).length;
+  check('Spéciale : route en terre et notes', surf === Surface.Dirt && notes.length > 20 && hair >= 2, `${(c.length / 1000).toFixed(2)} km, ${notes.length} notes dont ${hair} épingles, ex. « ${notes[3].call} »`);
+  const car = new Vehicle(RAFALE, c.ground);
+  car.reset(s0.x, s0.z, -Math.atan2(s0.tz, s0.tx));
+  let idx = 0, t = 0, maxOff = 0, laps = 0, lapTime = 0, prev = 0;
+  while (t < 400 && laps < 1) {
+    idx = c.nearest(car.pos.x, car.pos.z, idx);
+    const look = Math.round(Math.max(5, car.speed * 0.8) / 2);
+    const tg = c.samples[(idx + look) % N];
+    const f = car.forward;
+    const dx = tg.x - car.pos.x, dz = tg.z - car.pos.z;
+    const ang = Math.atan2(f.x * dz - f.z * dx, f.x * dx + f.z * dz);
+    let maxC = 0;
+    for (let k = 0; k < Math.max(20, car.speed * 2.4); k++) maxC = Math.max(maxC, Math.abs(c.samples[(idx + k) % N].curv));
+    const err = Math.sqrt((9.81 * 0.62) / Math.max(maxC, 1e-4)) - car.speed;
+    car.update(1 / 60, { ...NO_INPUT, steer: Math.max(-1, Math.min(1, ang * 1.4)), throttle: err > 0 ? Math.min(1, err * 0.3) : 0, brake: err < -1 ? Math.min(1, -err * 0.12) : 0 });
+    t += 1 / 60;
+    const s = c.samples[idx];
+    maxOff = Math.max(maxOff, Math.abs((car.pos.x - s.x) * s.rx + (car.pos.z - s.z) * s.rz));
+    if (prev > N - 40 && idx < 40) (laps++, (lapTime = t));
+    prev = idx;
+  }
+  const dmg = Math.max(...car.nodes.map((n) => Math.hypot(n.dx, n.dy, n.dz)));
+  check('Spéciale des Crêtes (pilote auto, Rafale)', laps === 1 && maxOff < c.def.halfWidth && dmg === 0, `${Math.floor(lapTime / 60)} min ${(lapTime % 60).toFixed(1)} s, écart maxi ${maxOff.toFixed(1)} m, dégâts ${dmg.toFixed(2)} m`);
 }
 
 console.log(failed ? `\n${failed} test(s) en échec` : '\nTous les tests passent');

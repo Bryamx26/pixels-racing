@@ -6,7 +6,7 @@ import * as THREE from 'three';
 import { Surface } from '../physics/ground';
 import { noise2, roadWear } from '../physics/relief';
 import { Circuit, KERB_W, STEP, type Sample } from '../track/circuit';
-import { roadMaterial, vergeMaterial } from './groundMaterial';
+import { dirtRoadMaterial, roadMaterial, vergeMaterial } from './groundMaterial';
 import { seeded, tileFbm } from './noise';
 import { bannerTexture, boardTexture, groundTextures, kerbTexture } from './textures';
 import { buildTrees, GrassTufts, treeSpots } from './vegetation';
@@ -65,6 +65,7 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
   const S = c.samples;
   const N = S.length;
   const hw = c.def.halfWidth;
+  const rally = c.def.rally === true;
 
   // --- Chaussée, vibreurs et bas-côtés ---------------------------------------------------------
   const tex = groundTextures(anisotropy);
@@ -72,15 +73,17 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
   const road = new Strip(), kerbs = new Strip(), verge = new Strip();
   const roadA: number[] = [], lineA: number[] = [], vergeA: number[] = [];
   // Ombre douce au pied des arbres, posée sur les sommets du terrain.
-  const spots = treeSpots(c, 2200);
+  // En spéciale, la forêt borde la route.
+  const spots = treeSpots(c, rally ? 3600 : 2200);
   // Colonnes de la chaussée : assez de sommets pour que l'usure varie en travers.
-  const cols = [-hw, -hw / 2, 0, hw / 2, hw];
+  const cols = rally ? [-hw, -hw * 0.75, -hw / 2, -hw / 4, 0, hw / 4, hw / 2, hw * 0.75, hw] : [-hw, -hw / 2, 0, hw / 2, hw];
   for (let i = 0; i < N; i++) {
     const j = (i + 1) % N;
     const a = S[i], b = S[j];
     const sa = a.s, sb = j === 0 ? c.length : b.s;
     for (let k = 0; k < cols.length - 1; k++) {
-      const pts = [c.lateral(a, cols[k]), c.lateral(b, cols[k]), c.lateral(a, cols[k + 1]), c.lateral(b, cols[k + 1])];
+      const h0 = c.crown(cols[k]), h1 = c.crown(cols[k + 1]);
+      const pts = [c.lateral(a, cols[k], h0), c.lateral(b, cols[k], h0), c.lateral(a, cols[k + 1], h1), c.lateral(b, cols[k + 1], h1)];
       road.quad(pts[0], pts[1], pts[2], pts[3], [0, 0], [0, 0], [0, 0], [0, 0]);
       pts.forEach((p, n) => {
         const smp = n % 2 ? j : i;
@@ -92,6 +95,8 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
     for (let k = 0; k < pa.length - 1; k++) {
       const surf = pa[k].surf;
       if (surf === Surface.Asphalt) continue;
+      // Route en terre : la chaussée a son propre maillage ; seuls les accotements passent ici.
+      if (surf === Surface.Dirt && pa[k].u >= -hw - 1e-6 && pa[k + 1].u <= hw + 1e-6) continue;
       const P = [c.lateral(a, pa[k].u, pa[k].h), c.lateral(b, pb[k].u, pb[k].h), c.lateral(a, pa[k + 1].u, pa[k + 1].h), c.lateral(b, pb[k + 1].u, pb[k + 1].h)];
       if (surf === Surface.Kerb) {
         // Texture calée sur la largeur du vibreur.
@@ -105,6 +110,11 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
       for (const [smp, u] of [[a, pa[k].u], [b, pb[k].u], [a, pa[k + 1].u], [b, pb[k + 1].u]] as const) {
         // Derrière un vibreur, la bordure de terre commence au bord extérieur du vibreur.
         const kerb = left ? smp.kerbL : smp.kerbR;
+        // Accotement de terre meuble : terre nue, qui passe à l'herbe dans le fossé.
+        if (rally) {
+          vergeA.push(surf === Surface.Dirt ? 0 : Math.max(0, Math.abs(u) - hw - KERB_W) * 0.8, 0, 99, 1);
+          continue;
+        }
         vergeA.push(Math.abs(u) - hw - (kerb ? KERB_W : 0), (left ? smp.gravelL : smp.gravelR) ? 1 : 0, KERB_W + 0.8 - (kerb ? KERB_W : 0), 1);
       }
     }
@@ -136,14 +146,14 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
     return m;
   };
   const vergeMat = vergeMaterial(tex);
-  add(road, roadMaterial(tex), 'Chaussee', { aRoad: [roadA, 4], aLine: [lineA, 2] });
+  add(road, rally ? dirtRoadMaterial(tex) : roadMaterial(tex), 'Chaussee', { aRoad: [roadA, 4], aLine: [lineA, 2] });
   add(verge, vergeMat, 'BasCotes', { aVerge: [vergeA, 4] });
   const kt = kerbTexture();
   kt.anisotropy = anisotropy;
   add(kerbs, new THREE.MeshStandardMaterial({ map: kt, bumpMap: kt, bumpScale: 1.2, roughness: 0.78 }), 'Vibreurs');
 
   // --- Peinture au sol : cases de la grille (équerres) et ligne d'arrivée en damier ----------------
-  {
+  if (!rally) {
     const cv = document.createElement('canvas');
     cv.width = 512;
     cv.height = 64;
@@ -215,9 +225,11 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
   const tufts = new GrassTufts(c);
   root.add(tufts.group);
   root.add(buildGantry(c));
-  root.add(buildGrandstand(c, -1, -260, 140));
-  root.add(buildPits(c));
-  root.add(buildBoards(c));
+  if (!rally) {
+    root.add(buildGrandstand(c, -1, -260, 140));
+    root.add(buildPits(c));
+    root.add(buildBoards(c));
+  }
   return { group: root, tufts };
 }
 
@@ -307,7 +319,7 @@ function buildGantry(c: Circuit): THREE.Group {
   beam.position.set(0, 7.2, 0);
   beam.castShadow = true;
   g.add(beam);
-  const banner = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, 1.2), new THREE.MeshStandardMaterial({ map: bannerTexture("VAL D'ORAGE", '#0c3c8c', '#ffffff'), roughness: 0.6 }));
+  const banner = new THREE.Mesh(new THREE.PlaneGeometry(w * 2, 1.2), new THREE.MeshStandardMaterial({ map: bannerTexture(c.def.rally ? 'DÉPART · ARRIVÉE' : c.def.name.toUpperCase(), c.def.rally ? '#f23585' : '#0c3c8c', '#ffffff'), roughness: 0.6 }));
   banner.rotation.y = -Math.PI / 2;
   banner.position.set(-0.62, 7.2, 0);
   const back = banner.clone();

@@ -106,3 +106,38 @@ export function zoneDamage(nodes: CrashNode[], zone: CrashNode['zone']): number 
     }
   return c ? s / c : 0;
 }
+
+/** Coque de la citadine de rallye (4,06 m, cage de sécurité : pavillon et montants plus durs). */
+export function hatchCrashNodes(): CrashNode[] {
+  const nodes: CrashNode[] = [];
+  const add = (x: number, y: number, z: number, zone: CrashNode['zone'], yieldN: number, maxD: number) =>
+    nodes.push({ x0: x, y0: y, z0: z, dx: 0, dy: 0, dz: 0, yield: yieldN, maxDeform: maxD, zone, beams: [] });
+  const half = (x: number, y: number) => {
+    const end = Math.max(0, Math.abs(x) - 1.3) / 0.75;
+    const w = 0.9 - 0.14 * end * end;
+    return y > 1 ? w - 0.24 : w;
+  };
+  const stations = [-1.99, -1.55, -0.95, -0.3, 0.35, 0.95, 1.5, 2.0];
+  for (const y of [0.3, 0.76]) {
+    for (const x of stations) {
+      const zone = x > 1.2 ? 'front' : x < -1.3 ? 'rear' : 'side';
+      const yieldN = zone === 'side' ? 40000 : 52000;
+      const maxD = zone === 'front' ? 0.5 : zone === 'rear' ? 0.38 : 0.26;
+      for (const s of [-1, 1]) add(x, y, s * half(x, y), zone, yieldN, maxD);
+      if (Math.abs(x) > 1.9) add(x + Math.sign(x) * 0.02, y, 0, zone, yieldN * 1.2, maxD);
+    }
+  }
+  for (const x of [-1.05, -0.3, 0.4]) for (const s of [-1, 1]) add(x, 1.38, s * 0.62, 'roof', 45000, 0.25);
+  for (const x of [0.85, -1.6]) for (const s of [-1, 1]) add(x, 1.05, s * 0.76, 'roof', 48000, 0.22);
+  for (const x of [-1.1, 0, 1.1]) add(x, 0.16, 0, 'floor', 90000, 0.08);
+  for (let i = 0; i < nodes.length; i++)
+    for (let j = i + 1; j < nodes.length; j++) {
+      const a = nodes[i], b = nodes[j];
+      const d = Math.hypot(a.x0 - b.x0, a.y0 - b.y0, a.z0 - b.z0);
+      if (d < 1.05) {
+        a.beams.push({ j, rest: d });
+        b.beams.push({ j: i, rest: d });
+      }
+    }
+  return nodes;
+}

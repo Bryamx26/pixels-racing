@@ -35,6 +35,9 @@ export function circuitRelief(x: number, z: number, s: Surface): number {
       return noise2(x * 0.9, z * 0.9) * 0.016 + noise2(x * 2.6, z * 2.6) * 0.007;
     case Surface.Gravel:
       return noise2(x * 1.4, z * 1.4) * 0.011 + noise2(x * 4.1, z * 4.1) * 0.006;
+    case Surface.Dirt:
+      // Tôle ondulée légère, ornières et cailloux.
+      return noise2(x * 0.35, z * 0.35) * 0.012 + noise2(x * 1.7, z * 1.7) * 0.006 + noise2(x * 5.3, z * 5.3) * 0.003;
     case Surface.Kerb:
       return 0.006 * (Math.sin(x * 10.5) + Math.sin(z * 10.5));
     default: {

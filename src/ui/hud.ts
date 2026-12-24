@@ -78,7 +78,10 @@ export class Hud {
   private paintDamage = silhouette($<SVGSVGElement>('damage'));
   private paintAlert = silhouette($<SVGSVGElement>('alertShape'));
 
+  private readonly rally: boolean;
+
   constructor(circuit: Circuit, redline: number, gears: number) {
+    this.rally = circuit.def.rally === true;
     const S = circuit.samples;
     this.map = trackMap(S, 24);
     const svg = $<SVGSVGElement>('map');
@@ -249,7 +252,7 @@ export class Hud {
 
   private lap(lap: LapTimer): void {
     const s = this.set;
-    s.lapNo(`TOUR ${Math.max(1, lap.n)}`);
+    s.lapNo(`${this.rally ? 'SPÉCIALE, PASSAGE' : 'TOUR'} ${Math.max(1, lap.n)}`);
     s.sector(`Secteur ${lap.sector() + 1}`);
     s.cur(formatTime(lap.running ? lap.t : 0));
     s.last(formatTime(lap.last));

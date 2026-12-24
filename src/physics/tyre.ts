@@ -25,6 +25,8 @@ export interface TyreParams {
   inertia: number;
   relaxLong: number;
   relaxLat: number;
+  /** Pneus terre : multiplie l'adhérence des sols meubles (herbe, terre, graviers). */
+  loose?: number;
 }
 
 /** Pneus avant (réponse vive). */
