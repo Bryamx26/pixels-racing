@@ -8,6 +8,7 @@
   </head>
   <body>
     <canvas id="view"></canvas>
+    <div id="notice" hidden></div>
     <div id="hud" hidden>
       <div class="lap">
         <div><span class="k">TOUR</span> <b id="lapNo">1</b></div>
@@ -28,7 +29,11 @@
         <div class="flags" id="flags"></div>
       </div>
       <div class="inputs">
-        <div class="steer"><div id="steerDot"></div></div>
+        <div class="wheelinfo">
+          <div class="steer"><div id="steerDot"></div></div>
+          <div class="steer ffb"><div id="ffbBar"></div></div>
+          <span id="ffbText">FORCE</span>
+        </div>
         <div class="pedals">
           <div><div id="pClutch"></div><span>E</span></div>
           <div><div id="pBrake"></div><span>F</span></div>
@@ -93,10 +98,23 @@
             <h3>Retour de force</h3>
             <p class="note" id="ffbState"></p>
             <button data-a="ffb" class="small">CONNECTER LE RETOUR DE FORCE</button>
-            <label>Force <output data-o="ffbStrength"></output>
-              <input type="range" min="0" max="100" step="5" data-s="ffbStrength" /></label>
+            <button data-a="ffbTest" class="small">DÉTECTER LE SENS (LÂCHE LE VOLANT)</button>
+            <label>Force <output data-o="ff-strength"></output>
+              <input type="range" min="0" max="150" step="5" data-s="ff-strength" /></label>
+            <label>Détails de la route <output data-o="ff-detail"></output>
+              <input type="range" min="0" max="300" step="10" data-s="ff-detail" /></label>
+            <label>Lissage <output data-o="ff-smoothing"></output>
+              <input type="range" min="0" max="100" step="5" data-s="ff-smoothing" /></label>
+            <label>Amortissement <output data-o="ff-damping"></output>
+              <input type="range" min="0" max="100" step="5" data-s="ff-damping" /></label>
+            <label>Allègement à l'arrêt <output data-o="ff-parkingCut"></output>
+              <input type="range" min="0" max="100" step="5" data-s="ff-parkingCut" /></label>
+            <label>Force maximale (sécurité) <output data-o="ff-maxForce"></output>
+              <input type="range" min="10" max="100" step="5" data-s="ff-maxForce" /></label>
+            <label>Compensation du jeu <output data-o="ff-minForce"></output>
+              <input type="range" min="0" max="10" step="1" data-s="ff-minForce" /></label>
             <label class="check"><input type="checkbox" data-s="ffbInvert" /> Inverser le sens</label>
-            <button data-a="ffbTest" class="small">TEST (TIRE À DROITE)</button>
+            <p class="note">Dans G HUB, coupe « Ressort de centrage » et règle la rotation sur 900°.</p>
           </section>
           <section>
             <h3>Image et son</h3>
@@ -104,7 +122,10 @@
               <input type="range" min="40" max="90" step="1" data-s="fov" /></label>
             <label>Résolution <output data-o="resolution"></output>
               <input type="range" min="50" max="100" step="5" data-s="resolution" /></label>
-            <label class="check"><input type="checkbox" data-s="shadows" /> Ombres</label>
+            <label>Qualité graphique
+              <select data-s="quality"><option value="low">Basse</option><option value="medium">Moyenne</option><option value="high">Haute</option><option value="ultra">Ultra</option></select></label>
+            <label>Lumière
+              <select data-s="ambiance"><option value="afternoon">Après-midi</option><option value="sunset">Coucher de soleil</option><option value="dusk">Tombée de la nuit</option></select></label>
             <label>Volume <output data-o="volume"></output>
               <input type="range" min="0" max="100" step="5" data-s="volume" /></label>
           </section>

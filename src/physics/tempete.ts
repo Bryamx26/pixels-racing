@@ -6,7 +6,7 @@
  */
 import { SPEC, VEHICLE_DATA } from '../vehicles/sportSedan/spec';
 import type { EngineSpec, GearboxSpec, DiffSpec } from './drivetrain';
-import { SPORT_TYRE, type TyreParams } from './tyre';
+import { SPORT_TYRE, SPORT_TYRE_REAR, type TyreParams } from './tyre';
 
 export interface WheelSpec {
   /** Position du moyeu à la hauteur de caisse nominale (repère du modèle, m). */
@@ -23,11 +23,16 @@ export interface CarSpec {
   wheels: WheelSpec[];
   wheelbase: number;
   track: number;
+  /** Pneus avant et arrière (même rayon). */
   tyre: TyreParams;
+  tyreRear: TyreParams;
   suspension: {
-    /** Débattement total (m) et écrasement à l'arrêt (m). */
+    /** Débattement total (m). */
     travel: number;
-    staticCompression: number;
+    /** Masse non suspendue par roue (kg), raideur (N/m) et amortissement (N·s/m) verticaux du pneu. */
+    unsprung: number;
+    tyreK: number;
+    tyreC: number;
     /** Fréquences propres (Hz) avant et arrière. */
     freqFront: number;
     freqRear: number;
@@ -42,9 +47,20 @@ export interface CarSpec {
     /** Braquage maxi des roues (rad) et rotation du volant butée à butée (degrés). */
     maxAngle: number;
     lockDeg: number;
-    /** Part d'épure d'Ackermann (0..1) et chasse mécanique (m). */
+    /** Part d'épure d'Ackermann (0..1). */
     ackermann: number;
+    /** Pivot de direction : chasse et inclinaison (rad), chasse au sol et déport (m). */
+    caster: number;
+    kingpin: number;
     casterTrail: number;
+    scrub: number;
+    /** Colonne : inertie ramenée au volant (kg·m²), frottement visqueux (N·m·s/rad) et sec (N·m). */
+    inertia: number;
+    damping: number;
+    friction: number;
+    /** Direction assistée : division de l'effort à l'arrêt et à 50 m/s. */
+    assistLow: number;
+    assistHigh: number;
   };
   brakes: {
     /** Couple de freinage maxi par roue (N·m). */
@@ -78,9 +94,12 @@ export const TEMPETE: CarSpec = {
   wheelbase: SPEC.wheelbase,
   track: SPEC.trackFront,
   tyre: { ...SPORT_TYRE, radius: SPEC.wheelRadius },
+  tyreRear: { ...SPORT_TYRE_REAR, radius: SPEC.wheelRadius },
   suspension: {
     travel: 0.24,
-    staticCompression: 0.09,
+    unsprung: 46,
+    tyreK: 330000,
+    tyreC: 900,
     freqFront: 1.75,
     freqRear: 1.9,
     dampBump: 0.32,
@@ -88,7 +107,10 @@ export const TEMPETE: CarSpec = {
     arbFront: 32000,
     arbRear: 20000,
   },
-  steering: { maxAngle: 0.6, lockDeg: 900, ackermann: 0.6, casterTrail: 0.028 },
+  steering: {
+    maxAngle: 0.6, lockDeg: 900, ackermann: 0.6, caster: 0.115, kingpin: 0.2, casterTrail: 0.028, scrub: 0.008,
+    inertia: 0.05, damping: 0.22, friction: 0.22, assistLow: 11, assistHigh: 6.5,
+  },
   brakes: { front: 2600, rear: 1500, handbrake: 2400 },
   engine: {
     torqueCurve: [

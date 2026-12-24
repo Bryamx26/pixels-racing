@@ -28,7 +28,7 @@ export class CarView {
   private deformWait = 0;
 
   constructor(private car: Vehicle) {
-    this.sedan = createSportSedan({ quality: 'high', lodDistances: [40, 120] });
+    this.sedan = createSportSedan({ quality: 'high', lodDistances: [40, 120], realLights: true });
     this.group = this.sedan.group;
     this.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;

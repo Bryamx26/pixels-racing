@@ -72,3 +72,9 @@ output { color: #8fb3ff; font-weight: 700; }
 .toast { position: absolute; top: 30%; left: 50%; transform: translateX(-50%); font-size: 26px; font-weight: 900; letter-spacing: 1px; opacity: 0; transition: opacity 0.3s; text-align: center; }
 .toast.show { opacity: 1; }
 #hud.min .inputs, #hud.min .damage, #hud.min #map { display: none; }
+.wheelinfo { align-self: center; display: flex; flex-direction: column; gap: 9px; font-size: 10px; letter-spacing: 1px; color: #9fb0cc; }
+.wheelinfo.clip { color: #ff6b6b; }
+.ffb { overflow: hidden; height: 6px; }
+#ffbBar { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: #ffb02e; }
+.wheelinfo.clip #ffbBar { background: #ff3d3d; }
+#notice { position: fixed; bottom: 14px; left: 50%; transform: translateX(-50%); z-index: 20; max-width: 640px; background: #1d2433f2; border: 1px solid #ffb02e; border-radius: 10px; padding: 10px 16px; font-size: 14px; text-align: center; }

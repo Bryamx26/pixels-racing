@@ -8,9 +8,10 @@ import { Controls, isWheelPad, pads } from './input/controls';
 import { RPM } from './physics/math';
 import { TEMPETE } from './physics/tempete';
 import { SURFACES } from './physics/ground';
-import { NO_INPUT, Vehicle, type GearboxMode } from './physics/vehicle';
+import { NO_INPUT, Vehicle, type DriverInput, type GearboxMode } from './physics/vehicle';
 import { CarView } from './render/carView';
-import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
+import type { FfbTuning } from './input/ffbSignal';
+import { CAMERA_MODES, CAMERA_NAMES, GameScene, type Ambiance, type Quality } from './render/scene';
 import { buildTrack } from './render/trackView';
 import { Circuit, VAL_DORAGE } from './track/circuit';
 import { calibrate } from './ui/calibrate';
@@ -21,18 +22,23 @@ const $ = <T extends HTMLElement = HTMLElement>(id: string) => document.getEleme
 
 const settings: Settings = loadSettings();
 const circuit = new Circuit(VAL_DORAGE);
-const scene = new GameScene($<HTMLCanvasElement>('view'), { shadows: settings.shadows, resolution: settings.resolution / 100, cockpitFov: settings.fov });
-scene.scene.add(buildTrack(circuit));
+const scene = new GameScene($<HTMLCanvasElement>('view'), { quality: settings.quality, ambiance: settings.ambiance, resolution: settings.resolution / 100, cockpitFov: settings.fov });
+const track = buildTrack(circuit, Math.min(8, scene.renderer.capabilities.getMaxAnisotropy()));
+scene.scene.add(track.group);
 const car = new Vehicle(TEMPETE, circuit.ground);
 car.assists = settings.assists;
 const view = new CarView(car);
 scene.scene.add(view.group);
+// Reflets pris au-dessus de la grille, sans la voiture ni l'herbe 3D.
+scene.dynamic.add(view.group).add(track.tufts.group);
+scene.probe.set(circuit.samples[0].x, circuit.samples[0].y + 2.2, circuit.samples[0].z);
+scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
 controls.wheel = settings.wheel;
 controls.carLockDeg = TEMPETE.steering.lockDeg;
 const ffb = new WheelFfb();
 ffb.range = TEMPETE.steering.lockDeg;
-ffb.strength = settings.ffbStrength / 100;
+ffb.signal.tuning = settings.ffb;
 ffb.invert = settings.ffbInvert;
 void ffb.resume();
 const sound = new Sound();
@@ -41,7 +47,7 @@ const hud = new Hud(circuit);
 
 type State = 'menu' | 'drive' | 'pause';
 let state: State = 'menu';
-let headlights = false;
+let headlights = settings.ambiance !== 'afternoon';
 let cameraIndex = 0;
 
 // --- Placement --------------------------------------------------------------------------------
@@ -136,9 +142,19 @@ function pause(): void {
   if (state !== 'drive') return;
   state = 'pause';
   showScreen('pause');
+  ffb.stop();
   sound.suspend();
 }
-$('play').onclick = startDriving;
+let askedFfb = false;
+$('play').onclick = async () => {
+  // Premier départ avec un volant : on propose tout de suite de connecter le retour de force.
+  if (!askedFfb && settings.wheel.enabled && WheelFfb.supported && !ffb.connected && pads().some(isWheelPad)) {
+    askedFfb = true;
+    await ffb.connect();
+    if (ffb.connected && !settings.ffbChecked) await detectSense();
+  }
+  startDriving();
+};
 $('resume').onclick = startDriving;
 $('restart').onclick = () => {
   toGrid();
@@ -175,11 +191,12 @@ function syncSettings(): void {
   set('drive', a.drive);
   set('wheel', settings.wheel.enabled);
   set('device', settings.wheel.device);
-  set('ffbStrength', settings.ffbStrength);
+  for (const [k, v] of Object.entries(settings.ffb)) set(`ff-${k}`, Math.round(v * 100));
   set('ffbInvert', settings.ffbInvert);
   set('fov', settings.fov);
   set('resolution', settings.resolution);
-  set('shadows', settings.shadows);
+  set('quality', settings.quality);
+  set('ambiance', settings.ambiance);
   set('volume', settings.volume);
   outputs();
   $('ffbState').textContent = !WheelFfb.supported
@@ -194,7 +211,7 @@ function outputs(): void {
     if (el) el.textContent = t;
   };
   o('device', `${settings.wheel.device}°`);
-  o('ffbStrength', `${settings.ffbStrength} %`);
+  for (const [k, v] of Object.entries(settings.ffb)) o(`ff-${k}`, `${Math.round(v * 100)} %`);
   o('fov', `${settings.fov}°`);
   o('resolution', `${settings.resolution} %`);
   o('volume', `${settings.volume} %`);
@@ -204,6 +221,7 @@ document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-s]').forE
     const k = el.dataset.s!;
     const v = el instanceof HTMLInputElement && el.type === 'checkbox' ? el.checked : el.value;
     const a = settings.assists;
+    if (k.startsWith('ff-')) settings.ffb[k.slice(3) as keyof FfbTuning] = Number(v) / 100;
     switch (k) {
       case 'gearbox':
         a.gearbox = v as GearboxMode;
@@ -222,10 +240,6 @@ document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-s]').forE
       case 'device':
         settings.wheel.device = Number(v);
         break;
-      case 'ffbStrength':
-        settings.ffbStrength = Number(v);
-        ffb.strength = settings.ffbStrength / 100;
-        break;
       case 'ffbInvert':
         settings.ffbInvert = !!v;
         ffb.invert = !!v;
@@ -239,9 +253,14 @@ document.querySelectorAll<HTMLInputElement | HTMLSelectElement>('[data-s]').forE
         scene.options.resolution = settings.resolution / 100;
         scene.resize();
         break;
-      case 'shadows':
-        settings.shadows = !!v;
-        scene.setShadows(!!v);
+      case 'quality':
+        settings.quality = v as Quality;
+        scene.setQuality(settings.quality);
+        break;
+      case 'ambiance':
+        settings.ambiance = v as Ambiance;
+        scene.setAmbiance(settings.ambiance);
+        headlights = settings.ambiance !== 'afternoon';
         break;
       case 'volume':
         settings.volume = Number(v);
@@ -264,8 +283,40 @@ document.querySelector('[data-a=ffb]')!.addEventListener('click', async () => {
   if (err) $('ffbState').textContent = err;
   else syncSettings();
 });
-document.querySelector('[data-a=ffbTest]')!.addEventListener('click', () => ffb.test());
-ffb.onChange = () => syncSettings();
+/** Cherche de quel côté pousse le moteur (volant lâché une seconde) et retient le réglage. */
+async function detectSense(): Promise<void> {
+  const el = $('notice');
+  el.hidden = false;
+  el.textContent = $('ffbState').textContent = 'Lâche le volant une seconde : il va bouger un peu, le jeu vérifie le sens du moteur.';
+  await new Promise((r) => setTimeout(r, 1200));
+  const msg = await ffb.detect(() => {
+    controls.read(0.02, 0, 1, 1, 0);
+    return controls.wheelDeg;
+  });
+  settings.ffbInvert = ffb.invert;
+  settings.ffbChecked = !msg.startsWith('Le volant');
+  saveSettings(settings);
+  syncSettings();
+  wheelNotice();
+  $('ffbState').textContent = msg;
+}
+document.querySelector('[data-a=ffbTest]')!.addEventListener('click', () => void detectSense());
+
+ffb.onChange = () => {
+  controls.hardwareRange = ffb.connected ? ffb.range : null;
+  syncSettings();
+  wheelNotice();
+};
+
+/** Sans connexion WebHID, c'est le ressort de Logitech qui recentre le volant : on le dit. */
+function wheelNotice(): void {
+  const wheel = settings.wheel.enabled && pads().some(isWheelPad);
+  const el = $('notice');
+  el.hidden = !wheel || ffb.connected;
+  el.textContent = WheelFfb.supported
+    ? 'Retour de force non connecté : ton volant est recentré par son ressort interne. Réglages → Connecter le retour de force.'
+    : 'Ce navigateur ne pilote pas le retour de force : ton volant garde son ressort interne. Utilise Chrome ou Edge sur ordinateur.';
+}
 
 function deviceHint(): void {
   const w = pads().find(isWheelPad);
@@ -275,93 +326,130 @@ function deviceHint(): void {
     : p
       ? `Manette détectée : ${p.id.replace(/\(.*?\)/g, '').trim()}`
       : 'Branche ton volant (G29) ou une manette, ou joue au clavier.';
+  wheelNotice();
 }
 addEventListener('gamepadconnected', deviceHint);
 addEventListener('gamepaddisconnected', deviceHint);
 deviceHint();
 addEventListener('blur', pause);
+addEventListener('pagehide', () => ffb.stop());
 
 // --- Boucle ------------------------------------------------------------------------------------------
+// Simulation et affichage sont séparés. `tick` lit le volant, avance la physique (pas fixes de
+// 1 ms) et envoie la force ; un minuteur l'appelle toutes les 4 ms (250 Hz), et chaque image
+// aussi, juste avant de dessiner. Une image lente ne change donc ni la physique ni la force.
 toGrid();
-let last = performance.now();
+let simTime = performance.now();
+let lastFrame = simTime;
 let menuAngle = 0;
+let nearSample = -1;
+let impactPeak = 0;
+let lastInput: DriverInput = NO_INPUT;
+/** Mesure de la cadence réelle de la boucle de force (Hz). */
+const rate = { ticks: 0, since: simTime, hz: 0 };
+
+function tick(): void {
+  const now = performance.now();
+  let dt = (now - simTime) / 1000;
+  if (dt < 0.0015) return;
+  simTime = now;
+  // Onglet ralenti ou blocage : on perd du temps de jeu plutôt que d'emballer la physique.
+  dt = Math.min(dt, 0.1);
+  if (state !== 'drive') {
+    if (state === 'menu') car.update(dt, NO_INPUT);
+    return;
+  }
+  const { input, actions } = controls.read(dt, car.speed, TEMPETE.steering.maxAngle, TEMPETE.wheelbase, car.steerInput);
+  lastInput = input;
+  if (actions.pause) return pause();
+  if (actions.camera) {
+    cameraIndex = (cameraIndex + 1) % CAMERA_MODES.length;
+    scene.mode = CAMERA_MODES[cameraIndex];
+    hud.camera(CAMERA_NAMES[scene.mode]);
+  }
+  if (actions.reset) respawn();
+  if (actions.repair) {
+    car.repair();
+    hud.toast('Voiture réparée');
+  }
+  if (actions.hud) hud.toggleMin();
+  if (actions.lights) headlights = !headlights;
+  scene.look = actions.look;
+  car.update(dt, input);
+  lap.update(dt);
+  for (const i of car.impacts) impactPeak = Math.max(impactPeak, i.power);
+  if (controls.usingWheel) ffb.update(car.steerTorque, (controls.wheelVel * Math.PI) / 180, car.speed, dt);
+  // Volant débranché ou désactivé en pleine conduite : jamais de force oubliée.
+  else if (ffb.driving) ffb.stop();
+  rate.ticks++;
+  if (now - rate.since > 1000) {
+    rate.hz = (rate.ticks * 1000) / (now - rate.since);
+    rate.ticks = 0;
+    rate.since = now;
+  }
+}
+setInterval(tick, 4);
+
 function frame(now: number): void {
   requestAnimationFrame(frame);
-  const dt = Math.min(0.05, (now - last) / 1000);
-  last = now;
-  const { input, actions } = controls.read(dt, car.speed, TEMPETE.steering.maxAngle, TEMPETE.wheelbase);
+  tick();
+  const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
+  lastFrame = now;
   if (state === 'drive') {
-    if (actions.pause) return pause();
-    if (actions.camera) {
-      cameraIndex = (cameraIndex + 1) % CAMERA_MODES.length;
-      scene.mode = CAMERA_MODES[cameraIndex];
-      hud.camera(CAMERA_NAMES[scene.mode]);
-    }
-    if (actions.reset) respawn();
-    if (actions.repair) {
-      car.repair();
-      hud.toast('Voiture réparée');
-    }
-    if (actions.hud) hud.toggleMin();
-    if (actions.lights) headlights = !headlights;
-    scene.look = actions.look;
-    car.update(dt, input);
-    lap.update(dt);
-    // Retour de force et témoins du volant.
-    const front = car.wheels.filter((w) => w.front);
-    const rough = Math.max(...front.map((w) => (w.contact ? SURFACES[w.surface].rough : 0)));
-    const impact = car.impacts.reduce((m, i) => Math.max(m, i.power), 0);
-    if (impact > 0.05) ffb.impact(impact);
-    ffb.update(
-      {
-        align: -car.steerTorque / 650,
-        speed: Math.abs(car.speed),
-        slipFront: Math.max(...front.map((w) => w.slip)),
-        wheelVel: controls.wheelVel,
-        wheelDeg: controls.wheelDeg,
-        rough: rough * Math.min(1, Math.abs(car.speed) / 8),
-        driving: true,
-      },
-      dt,
-    );
     const e = car.engine;
     ffb.setLeds((e.rpm - 5000) / (TEMPETE.engine.redline - 5000), e.rpm > TEMPETE.engine.redline - 100);
+    let slide = 0, rough = 0, kerb = false;
+    for (const w of car.wheels) {
+      slide += w.slideSpeed;
+      if (!w.contact) continue;
+      if (w.front) rough = Math.max(rough, SURFACES[w.surface].rough);
+      kerb ||= w.surface === 1;
+    }
     sound.update({
       rpm: e.rpm,
       load: car.throttleOut,
       boost: e.boost,
       running: e.running || e.omega * RPM > 300,
       speed: car.vel.length(),
-      slide: car.wheels.reduce((s, w) => s + w.slideSpeed, 0),
+      slide,
       rough,
-      kerb: car.wheels.some((w) => w.contact && w.surface === 1),
+      kerb,
       scrape: car.scrape,
-      impact,
+      impact: impactPeak,
       grind: car.grinding,
       limiter: e.limiting,
     });
-    hud.update(dt, car, { n: Math.max(1, lap.n), cur: lap.running ? lap.t : 0, last: lap.last, best: lap.best, delta: lap.delta() }, { throttle: input.throttle, brake: input.brake, clutch: input.clutch, steer: input.steer });
+    impactPeak = 0;
+    hud.update(
+      dt,
+      car,
+      { n: Math.max(1, lap.n), cur: lap.running ? lap.t : 0, last: lap.last, best: lap.best, delta: lap.delta() },
+      { throttle: lastInput.throttle, brake: lastInput.brake, clutch: lastInput.clutch, steer: car.steerInput, ffb: ffb.force, clip: ffb.signal.clipping },
+    );
     view.update(dt, { headlights });
     scene.updateCamera(car, dt);
-  } else {
-    // Menu et pause : la voiture attend sur la grille, caméra qui tourne autour.
-    ffb.update({ align: 0, speed: 0, slipFront: 0, wheelVel: 0, wheelDeg: 0, rough: 0, driving: false }, dt);
-    if (state === 'menu') {
-      car.update(dt, NO_INPUT);
-      view.update(dt, { headlights });
-      menuAngle += dt * 0.15;
-      const o = car.modelOrigin();
-      const cam = scene.camera;
-      cam.position.set(o.x + Math.cos(menuAngle) * 7.5, o.y + 1.6, o.z + Math.sin(menuAngle) * 7.5);
-      cam.up.set(0, 1, 0);
-      cam.lookAt(o.x, o.y + 0.7, o.z);
-      cam.fov = 45;
-      cam.updateProjectionMatrix();
-    }
+  } else if (state === 'menu') {
+    // Menu : la voiture attend sur la grille, la caméra tourne autour.
+    view.update(dt, { headlights });
+    menuAngle += dt * 0.15;
+    const o = car.modelOrigin();
+    const cam = scene.camera;
+    cam.position.set(o.x + Math.cos(menuAngle) * 6.2, o.y + 1.5, o.z + Math.sin(menuAngle) * 5.4);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(o.x, o.y + 0.7, o.z);
+    cam.fov = 45;
+    cam.updateProjectionMatrix();
+    scene.follow(car);
   }
-  scene.render();
+  track.tufts.range = scene.tuftRange;
+  nearSample = circuit.nearest(car.pos.x, car.pos.z, nearSample);
+  // Voiture replacée ailleurs (retour à la grille) : recherche complète.
+  const near = circuit.samples[nearSample];
+  if (Math.hypot(near.x - car.pos.x, near.z - car.pos.z) > 60) nearSample = circuit.nearest(car.pos.x, car.pos.z);
+  track.tufts.update(nearSample);
+  scene.render(dt);
 }
 requestAnimationFrame(frame);
 
 // Accès de débogage depuis la console du navigateur (et pour les captures automatiques).
-(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings };
+(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, track };

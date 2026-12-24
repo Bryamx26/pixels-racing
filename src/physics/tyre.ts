@@ -27,6 +27,7 @@ export interface TyreParams {
   relaxLat: number;
 }
 
+/** Pneus avant (réponse vive). */
 export const SPORT_TYRE: TyreParams = {
   mu: 1.12,
   loadRef: 5000,
@@ -41,6 +42,9 @@ export const SPORT_TYRE: TyreParams = {
   relaxLong: 0.12,
   relaxLat: 0.38,
 };
+
+/** Pneus arrière : plus larges, plus raides en dérive et un peu plus adhérents (stabilité). */
+export const SPORT_TYRE_REAR: TyreParams = { ...SPORT_TYRE, mu: 1.16, peakAngle: 0.12, inertia: 1.7, shapeC: 1.42 };
 
 /** B tel que la courbe atteigne son pic pour un glissement normalisé de 1. */
 function solveB(C: number, E: number): number {
@@ -91,14 +95,17 @@ export class Tyre {
    * @param kappa glissement longitudinal (ratio, + = la roue tourne plus vite que le sol)
    * @param alpha dérive (tan de l'angle, + = la roue glisse vers sa droite)
    * @param grip adhérence de la surface
+   * @param peakScale élargissement du pic (sol meuble)
    */
-  forces(fz: number, kappa: number, alpha: number, grip: number, out: TyreForces): TyreForces {
+  forces(fz: number, kappa: number, alpha: number, grip: number, out: TyreForces, peakScale = 1): TyreForces {
     if (fz <= 0) {
       out.fx = out.fy = out.mz = out.slip = 0;
       return out;
     }
-    const sx = kappa / this.p.peakSlip;
-    const sy = alpha / this.p.peakAngle;
+    // Plus le pneu est chargé, plus il lui faut de dérive pour donner son maximum.
+    const wide = peakScale * clampLoad(0.85 + 0.15 * (fz / this.p.loadRef));
+    const sx = kappa / (this.p.peakSlip * wide);
+    const sy = alpha / (this.p.peakAngle * wide);
     const s = Math.hypot(sx, sy);
     const D = this.maxForce(fz, grip);
     if (s < 1e-9) {
@@ -109,10 +116,14 @@ export class Tyre {
     out.fx = (f * sx) / s;
     // La roue glisse vers la droite : le sol la pousse vers la gauche.
     out.fy = (-f * sy) / s;
-    // Chasse pneumatique : forte en petite dérive, nulle au pic, un peu négative après.
-    const t = this.p.trail * Math.max(-0.25, 1 - Math.abs(sy) * 0.9) * Math.max(0, 1 - Math.abs(sx) * 0.3);
+    // Chasse pneumatique : l'aire de contact s'allonge avec la charge (√Fz) ; elle s'effondre à
+    // l'approche de la limite, car l'arrière du contact glisse déjà. C'est ce qui allège le volant
+    // AVANT que la force latérale ne chute.
+    const t = this.p.trail * Math.sqrt(fz / this.p.loadRef) * (Math.exp(-1.5 * s * s) - 0.05 * Math.min(1, s));
     out.mz = out.fy * t;
     out.slip = s;
     return out;
   }
 }
+
+const clampLoad = (v: number) => (v < 0.8 ? 0.8 : v > 1.3 ? 1.3 : v);

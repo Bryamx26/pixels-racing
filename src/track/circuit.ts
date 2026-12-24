@@ -4,6 +4,7 @@
  * Tout est en mètres. Ce module ne dépend pas de Three.js : la physique et le rendu
  * l'utilisent tous les deux.
  */
+import { circuitRelief } from '../physics/relief';
 import { Ground, Surface, type Wall } from '../physics/ground';
 
 /** Point de contrôle : x, z (plan), y (altitude), puis largeur de dégagement extérieur facultative. */
@@ -255,6 +256,7 @@ export class Circuit {
     this.bounds = { x0: x0 - M, z0: z0 - M, x1: x1 + M, z1: z1 + M };
     this.buildTerrain();
     this.ground = new Ground(this.tris, this.surfaces, walls);
+    this.ground.relief = circuitRelief;
   }
 
   /** Profil en travers : bords des bandes (u, m depuis le centre ; h, hauteur relative ; surface à droite du bord). */
