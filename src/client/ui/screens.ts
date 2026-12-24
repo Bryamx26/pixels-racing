@@ -1,3 +1,4 @@
+import { HAS_SERVER } from '../net/hosting';
 import { CARS } from '../../shared/cars/roster';
 import { MAX_LAPS, MAX_PLAYERS, MIN_LAPS } from '../../shared/constants';
 import { COUNTDOWN_TICKS } from '../../shared/constants';
@@ -91,7 +92,7 @@ export function keysHelp(): string {
 export function homeScreen(name: string, joinCode: string, autoGas: boolean, muted: boolean): string {
   return `<div class="screen">
     <div class="title">PIXELS RACING</div>
-    <p class="subtitle">Course et rallye en 3D, en ligne · PC et mobile</p>
+    <p class="subtitle">Course et rallye en 3D${HAS_SERVER ? ', en ligne' : ''} · PC et mobile</p>
     <label class="field">Ton pseudo<input data-a="name" id="name" maxlength="12" value="${esc(name)}" placeholder="Pilote" autocomplete="off"></label>
     <div class="row">
       <button class="rally-btn" data-a="rally">RALLYE · ${esc(stageOfTheDay().name.toUpperCase())}</button>
@@ -101,15 +102,15 @@ export function homeScreen(name: string, joinCode: string, autoGas: boolean, mut
       <button data-a="solo">COURSE SOLO</button>
       <button data-a="trial">CONTRE-LA-MONTRE</button>
       <button data-a="drift">MODE DRIFT</button>
-      <button data-a="create">CRÉER UNE SALLE</button>
+      ${HAS_SERVER ? '<button data-a="create">CRÉER UNE SALLE</button>' : ''}
     </div>
-    <div class="row">
+    ${HAS_SERVER ? `<div class="row">
       <input class="code" id="code" maxlength="5" placeholder="CODE" value="${esc(joinCode)}" autocomplete="off">
       <button class="secondary" data-a="join">REJOINDRE</button>
-    </div>
+    </div>` : ''}
     <div class="row">
       <button class="secondary" data-a="editor">ÉDITEUR DE CIRCUIT</button>
-      <button class="secondary" data-a="records">CLASSEMENT</button>
+      ${HAS_SERVER ? '<button class="secondary" data-a="records">CLASSEMENT</button>' : ''}
       <button class="secondary" data-a="settings">RÉGLAGES / VOLANT</button>
     </div>
     <div class="row">
@@ -130,7 +131,7 @@ export function roamScreen(carId: number): string {
     <div class="row">
       <button class="secondary" data-a="back">RETOUR</button>
       <button data-a="solo">ROULER SEUL</button>
-      <button data-a="online">EN LIGNE (LIBRE)</button>
+      ${HAS_SERVER ? '<button data-a="online">EN LIGNE (LIBRE)</button>' : ''}
     </div>
   </div>`;
 }
@@ -215,14 +216,13 @@ export function rallyScreen(carId: number, stageId: string, bests: Record<string
   }).join('');
   return `<div class="screen wide">
     <div class="title small">RALLYE</div>
-    <p class="hint">Une spéciale, un seul passage chronométré, seul en piste contre ton fantôme. Terre et neige glissent : freine plus tôt et laisse l'arrière décrocher.
-    Ton temps part dans le classement en ligne.</p>
+    <p class="hint">Une spéciale, un seul passage chronométré, seul en piste contre ton fantôme. Terre et neige glissent : freine plus tôt et laisse l'arrière décrocher.${HAS_SERVER ? ' Ton temps part dans le classement en ligne.' : ''}</p>
     <div class="stages">${cards}</div>
     <h3>TA VOITURE</h3>
     ${carPicker(carId)}
     <div class="row">
       <button class="secondary" data-a="back">RETOUR</button>
-      <button class="secondary" data-a="records">CLASSEMENT</button>
+      ${HAS_SERVER ? '<button class="secondary" data-a="records">CLASSEMENT</button>' : ''}
       <button data-a="go">CORRER !</button>
     </div>
   </div>`;

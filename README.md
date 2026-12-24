@@ -88,3 +88,10 @@ car.update(dt, vitesseEnMs); // roues et clignotants
 Le garage (`/garage.html`, caméra orbitale) montre la voiture sous tous les angles avec les boutons des feux.
 
 ![Garage](docs/apercu-garage-berline.png)
+
+## Héberger sur GitHub Pages (solo)
+
+`.github/workflows/pages.yml` publie le client à chaque mise à jour de `main` sur
+https://bryamx26.github.io/pixels-racing/ (Settings → Pages → Source : **GitHub Actions**).
+Pages ne fait pas tourner de serveur : le build `VITE_STATIC=1` masque les salles, le monde
+ouvert en ligne et le classement. Pour le multijoueur, héberge l'image Docker.
