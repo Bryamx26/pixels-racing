@@ -18,6 +18,7 @@ import { fxPrefs } from './render/speedFx';
 import { lateralOffset } from '../shared/track/track';
 import { KERB_WIDTH, ROAD_WIDTH } from '../shared/constants';
 import { Connection } from './net/connection';
+import { HAS_SERVER } from './net/hosting';
 import { fetchRecords, submitRecord } from './net/records';
 import { Renderer } from './render/renderer';
 import { Renderer3D } from './render3d/renderer3d';
@@ -864,7 +865,7 @@ function frame(now: number): void {
 startDemo();
 showHome();
 // Lien d'invitation : on rejoint directement si le pseudo est connu.
-const invite = new URLSearchParams(location.search).get('salle');
+const invite = HAS_SERVER ? new URLSearchParams(location.search).get('salle') : null;
 if (invite && prefs.name) online().send({ t: 'join', code: invite.toUpperCase() });
 requestAnimationFrame(frame);
 

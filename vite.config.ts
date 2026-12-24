@@ -5,6 +5,8 @@ import { defineConfig } from 'vite';
 export default defineConfig({
   root: 'src/client',
   publicDir: 'public',
+  // Chemins relatifs : le même build marche à la racine (serveur) et sous /pixels-racing/ (GitHub Pages).
+  base: './',
   build: {
     outDir: '../../dist',
     emptyOutDir: true,
