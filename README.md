@@ -73,9 +73,9 @@ Ajouter un circuit : une entrée dans `src/shared/track/tracks.ts` (boucle de po
 ## Berline réaliste (Tempête) et garage 3D
 
 La voiture n° 20 utilise un modèle modulaire en mètres dans `src/client/render3d/vehicles/sportSedan/` :
-`spec.ts` (dimensions 4,97 × 1,90 × 1,47 m, empattement 2,98 m, données physiques, points de caméra),
-`shape.ts` et `body.ts` (carrosserie lissée, passages de roues, joints, vitres), `front.ts`, `rear.ts`,
-`wheels.ts` (20 pouces), `interior.ts`, `details.ts`, `materials.ts` (PBR) et `lights.ts`.
+`spec.ts` (dimensions 4,97 × 1,90 × 1,49 m, empattement 2,98 m, données physiques, points de caméra),
+`shape.ts` (surface relevée sur les cinq vues de l'image de référence et outils pour y poser les pièces), `body.ts` (coque percée, vitres, joints, passages de roues), `front.ts`, `rear.ts`,
+`wheels.ts` (dix branches en Y), `interior.ts`, `details.ts`, `materials.ts` (PBR) et `lights.ts`.
 
 ```ts
 import { createSportSedan } from './render3d/vehicles/sportSedan';

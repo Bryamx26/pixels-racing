@@ -24,7 +24,7 @@ export const DRIFT_CARS: CarDef[] = [
 /** Voitures ajoutées ensuite (modèle 3D dédié). */
 export const EXTRA_CARS: CarDef[] = [
   // Grande berline sportive bleue, d'après l'image envoyée par bryam (nom original, sans marque).
-  { id: 20, name: 'Tempête', color: '#2456d4', accent: '#121216' },
+  { id: 20, name: 'Tempête', color: '#1262f0', accent: '#121216' },
 ];
 
 export const CARS: readonly CarDef[] = [...ATLAS_CARS, ...DRIFT_CARS, ...EXTRA_CARS];

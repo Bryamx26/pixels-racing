@@ -70,7 +70,7 @@ export class SedanLights {
     // Feux de jour toujours allumés ; plus forts en croisement et en route.
     m.headLed.emissiveIntensity = this.headlights ? 3 : 2;
     m.headBeam.emissiveIntensity = this.highBeam ? 4 : this.headlights ? 2.4 : 0.15;
-    m.tail.emissiveIntensity = this.headlights ? 1.6 : 0.9;
+    m.tail.emissiveIntensity = this.headlights ? 1.6 : 0.6;
     m.brake.emissiveIntensity = this.brake ? 3.2 : this.headlights ? 0.6 : 0.25;
     m.reverse.emissiveIntensity = this.reverse ? 2.6 : 0.02;
     const on = Math.floor(this.blink * 2.8) % 2 === 0;

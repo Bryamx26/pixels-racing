@@ -17,27 +17,29 @@ renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color('#1a1f27');
+scene.background = new THREE.Color('#e8ebef');
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.8;
+scene.environmentIntensity = 0.65;
 
 const sun = new THREE.DirectionalLight('#fff4e6', 2.2);
 sun.position.set(6, 10, 4);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
 Object.assign(sun.shadow.camera, { left: -4, right: 4, top: 4, bottom: -4, near: 1, far: 30 });
-scene.add(sun, new THREE.HemisphereLight('#cfe0ff', '#30343a', 0.5));
+const fill = new THREE.DirectionalLight('#ffffff', 1.1);
+fill.position.set(3, 4, -8);
+scene.add(fill, sun, new THREE.HemisphereLight('#cfe0ff', '#30343a', 0.5));
 
-const floor = new THREE.Mesh(new THREE.CircleGeometry(9, 64), new THREE.MeshStandardMaterial({ color: '#2a2f38', roughness: 0.55, metalness: 0.1 }));
+const floor = new THREE.Mesh(new THREE.CircleGeometry(60, 64), new THREE.MeshStandardMaterial({ color: '#d9dde2', roughness: 0.8, metalness: 0 }));
 floor.rotation.x = -Math.PI / 2;
 floor.receiveShadow = true;
 scene.add(floor);
 
-const car = createSportSedan({ color: 0x075be8, metallic: true, quality: 'high', realLights: true });
+const car = createSportSedan({ color: 0x1262f0, metallic: true, quality: 'high', realLights: true });
 scene.add(car.group);
 
-const camera = new THREE.PerspectiveCamera(35, window.innerWidth / window.innerHeight, 0.05, 200);
+const camera = new THREE.PerspectiveCamera(24, window.innerWidth / window.innerHeight, 0.05, 200);
 camera.position.set(5.5, 1.8, 5);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.target.set(0, 0.6, 0);
@@ -47,9 +49,9 @@ controls.update();
 const VIEWS: Record<string, [number, number, number, number?]> = {
   front: [7.5, 0.9, 0],
   rear: [-7.5, 1.0, 0],
-  side: [0, 0.8, 8.5],
-  front34: [5.2, 1.6, 4.8],
-  rear34: [-5.2, 1.7, 4.8],
+  side: [0, 0.8, -10],
+  front34: [7.3, 1.7, -5.2],
+  rear34: [-7.2, 2.1, 5.3],
   top: [0.01, 9.5, 0],
   wheel: [1.9, 0.5, 2.6, 1],
   cockpit: [-0.45, 1.2, -0.37, 2],

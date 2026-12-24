@@ -31,8 +31,8 @@ export function buildInterior(m: SedanMaterials): THREE.Group {
     rb(0.02, 0.025, 0.12, 0.01, m.screen, -0.555, 1.02, z, -0.2);
   }
   // Banquette arrière et appuie-têtes.
-  rb(0.5, 0.14, 1.36, 0.05, m.leather, -1.12, 0.5, 0);
-  rb(0.14, 0.52, 1.36, 0.06, m.leather, -1.38, 0.8, 0, -0.25);
+  rb(0.5, 0.14, 1.0, 0.05, m.leather, -1.12, 0.5, 0);
+  rb(0.14, 0.52, 1.0, 0.06, m.leather, -1.38, 0.8, 0, -0.25);
   for (const z of [-0.42, 0, 0.42]) rb(0.09, 0.14, 0.24, 0.04, m.leather, -1.46, 1.11, z, -0.25);
   // Tablette arrière.
   rb(0.42, 0.03, 1.42, 0.01, m.interior, -1.68, 1.0, 0, 0.12);

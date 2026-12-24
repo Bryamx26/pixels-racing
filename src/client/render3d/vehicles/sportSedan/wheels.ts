@@ -1,10 +1,11 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import type { SedanMaterials } from './materials';
 import { SPEC } from './spec';
 
 /**
  * Roue complète de 20 pouces, face extérieure vers +z : pneu taille basse (flancs bombés, bande
- * de roulement rainurée), jante à branches doubles concaves bicolores (noir et usiné), moyeu,
+ * de roulement rainurée), jante à dix branches en Y, noire à arêtes usinées, moyeu,
  * écrous, disque percé. L'étrier, qui ne tourne pas, est fourni à part.
  */
 export function buildWheelSpin(m: SedanMaterials, quality: 'high' | 'medium' | 'low'): THREE.Group {
@@ -44,7 +45,7 @@ export function buildWheelSpin(m: SedanMaterials, quality: 'high' | 'medium' | '
   // ----- Jante -----
   const barrel = new THREE.CylinderGeometry(RR, RR, W * 1.7, seg, 1, true);
   barrel.rotateX(Math.PI / 2);
-  g.add(new THREE.Mesh(barrel, m.rim));
+  g.add(new THREE.Mesh(barrel, m.cavity));
   const lip = new THREE.Mesh(new THREE.TorusGeometry(RR - 0.004, 0.008, 8, seg), m.rimMachined);
   lip.position.z = W * 0.8;
   g.add(lip);
@@ -52,53 +53,48 @@ export function buildWheelSpin(m: SedanMaterials, quality: 'high' | 'medium' | '
   const back = new THREE.Mesh(new THREE.CircleGeometry(RR, seg), m.cavity);
   back.position.z = -W * 0.6;
   g.add(back);
-  // Branches doubles concaves : du moyeu (en retrait) jusqu'au bord de jante.
-  const pairs = quality === 'low' ? 5 : 5;
-  const zRim = W * 0.78, zHub = W * 0.45;
-  const r0 = 0.07, r1 = RR - 0.01;
-  const L = r1 - r0;
-  const spokeGeo = new THREE.BoxGeometry(0.026, L, 0.03);
-  const faceGeo = new THREE.BoxGeometry(0.014, L * 0.92, 0.004);
-  for (let p = 0; p < pairs; p++) {
-    for (const off of [-0.11, 0.11]) {
-      const a = (p / pairs) * Math.PI * 2 + off;
-      const arm = new THREE.Group();
-      arm.rotation.z = a;
-      const tilt = Math.atan2(zRim - zHub, L);
-      const sp = new THREE.Mesh(spokeGeo, m.rim);
-      sp.position.set(0, r0 + L / 2, (zHub + zRim) / 2);
-      sp.rotation.x = tilt;
-      // Les deux branches d'une paire se rejoignent vers le moyeu.
-      sp.rotation.z = -off * 0.9;
-      arm.add(sp);
-      if (quality !== 'low') {
-        const face = new THREE.Mesh(faceGeo, m.rimMachined);
-        face.position.set(0, r0 + L / 2, (zHub + zRim) / 2 + 0.017);
-        face.rotation.x = tilt;
-        face.rotation.z = -off * 0.9;
-        arm.add(face);
-      }
-      g.add(arm);
-    }
+  // Dix branches fines en Y, noires à arêtes usinées, qui s'ouvrent vers le bord de jante.
+  const zRim = W * 0.8, zHub = W * 0.5;
+  const N = 10, rFork = 0.135, r0 = 0.045, r1 = RR - 0.006;
+  const beam = (a0: number, ra: number, a1: number, rb: number, w: number, za: number, zb: number) => {
+    const A = new THREE.Vector3(Math.cos(a0) * ra, Math.sin(a0) * ra, za), B = new THREE.Vector3(Math.cos(a1) * rb, Math.sin(a1) * rb, zb);
+    const len = A.distanceTo(B), dir = B.clone().sub(A).normalize();
+    const side = new THREE.Vector3(-dir.y, dir.x, 0).normalize(), up = dir.clone().cross(side).normalize();
+    if (up.z < 0) up.negate();
+    const place = (geo: THREE.BufferGeometry, mat: THREE.Material, lift: number) => {
+      const o = new THREE.Mesh(geo, mat);
+      o.matrix.makeBasis(dir, side.clone(), dir.clone().cross(side)).setPosition(A.clone().add(B).multiplyScalar(0.5).addScaledVector(up, lift));
+      o.matrix.decompose(o.position, o.quaternion, o.scale);
+      g.add(o);
+    };
+    place(new THREE.BoxGeometry(len, w, 0.028), m.rim, -0.014);
+    if (quality !== 'low') place(new THREE.BoxGeometry(len, w * 0.5, 0.003), m.rimMachined, 0.0012);
+  };
+  for (let k = 0; k < N; k++) {
+    const a = (k / N) * Math.PI * 2 + Math.PI / 2;
+    const zF = zHub + (zRim - zHub) * 0.35;
+    beam(a, r0, a, rFork, 0.019, zHub, zF);
+    beam(a, rFork - 0.006, a + 0.13, r1, 0.0135, zF, zRim);
+    beam(a, rFork - 0.006, a - 0.13, r1, 0.0135, zF, zRim);
   }
   // Moyeu, cache central et écrous.
-  const hub = new THREE.CylinderGeometry(0.075, 0.08, 0.04, 20);
+  const hub = new THREE.CylinderGeometry(0.052, 0.058, 0.04, 24);
   hub.rotateX(Math.PI / 2);
   const hubM = new THREE.Mesh(hub, m.rim);
   hubM.position.z = zHub;
   g.add(hubM);
-  const cap = new THREE.CylinderGeometry(0.03, 0.03, 0.012, 20);
+  const cap = new THREE.CylinderGeometry(0.026, 0.026, 0.012, 24);
   cap.rotateX(Math.PI / 2);
   const capM = new THREE.Mesh(cap, m.rimMachined);
   capM.position.z = zHub + 0.024;
   g.add(capM);
   if (quality !== 'low') {
-    const bolt = new THREE.CylinderGeometry(0.0085, 0.0085, 0.018, 6);
+    const bolt = new THREE.CylinderGeometry(0.007, 0.007, 0.018, 6);
     bolt.rotateX(Math.PI / 2);
     for (let k = 0; k < 5; k++) {
       const a = (k / 5) * Math.PI * 2 + 0.3;
       const b = new THREE.Mesh(bolt, m.metal);
-      b.position.set(Math.cos(a) * 0.05, Math.sin(a) * 0.05, zHub + 0.022);
+      b.position.set(Math.cos(a) * 0.04, Math.sin(a) * 0.04, zHub + 0.022);
       g.add(b);
     }
   }
@@ -130,18 +126,41 @@ export function buildWheelSpin(m: SedanMaterials, quality: 'high' | 'medium' | '
   g.traverse((c) => {
     if ((c as THREE.Mesh).isMesh) c.castShadow = true;
   });
-  return g;
+  return merged(g);
+}
+
+/** Regroupe les pièces par matériau : une roue ne coûte que quelques appels de dessin. */
+function merged(src: THREE.Group): THREE.Group {
+  const out = new THREE.Group();
+  const by = new Map<THREE.Material, THREE.BufferGeometry[]>();
+  for (const c of [...src.children]) {
+    const o = c as THREE.Mesh;
+    if (!o.isMesh || (o as unknown as THREE.InstancedMesh).isInstancedMesh) {
+      out.add(c);
+      continue;
+    }
+    o.updateMatrix();
+    const geo = (o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone()).applyMatrix4(o.matrix);
+    const mat = o.material as THREE.Material;
+    by.set(mat, [...(by.get(mat) ?? []), geo]);
+  }
+  for (const [mat, list] of by) {
+    const o = new THREE.Mesh(mergeGeometries(list), mat);
+    o.castShadow = true;
+    out.add(o);
+  }
+  return out;
 }
 
 /** Étrier de frein (fixe) : arc posé sur le disque, à l'arrière en haut de la roue. */
-export function buildCaliper(m: SedanMaterials, front: boolean): THREE.Mesh {
+export function buildCaliper(m: SedanMaterials, back: boolean): THREE.Mesh {
   // Étrier en arc : quatre pistons sous un capot arrondi, posé à cheval sur le disque.
   const geo = new THREE.TorusGeometry(0.185, 0.032, 8, 16, 0.42 * Math.PI);
   geo.scale(1, 1, 1.25);
   const c = new THREE.Mesh(geo, m.caliper);
   c.position.z = SPEC.tyreWidth * 0.05 + 0.02;
-  // Derrière l'axe, en haut (vu du côté droit, x avant) ; un peu plus bas à l'arrière.
-  c.rotation.z = front ? 0.53 * Math.PI : 0.6 * Math.PI;
+  // Du côté de l'arrière (−x) ou de l'avant du repère local de la roue.
+  c.rotation.z = (back ? 0.8 : -0.2) * Math.PI;
   c.castShadow = true;
   return c;
 }

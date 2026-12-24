@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { buildGreenhouse, buildPanels, buildShell, DETAIL } from './body';
+import { buildPanels, buildShell, buildWindows } from './body';
 import { buildDetails } from './details';
-import { buildFront } from './front';
+import { buildFront, FRONT_HOLES } from './front';
 import { buildInterior } from './interior';
 import { SedanLights, type TurnSignal } from './lights';
 import { createMaterials, type SedanMaterials } from './materials';
@@ -72,12 +72,9 @@ function bodyLevel(target: SedanMaterials, q: Quality, interior: boolean): THREE
     proto = new THREE.Group();
     const body = new THREE.Group();
     body.name = 'Body';
-    const shell = buildShell(m, DETAIL[q]);
-    shell.name = 'BodyShell';
-    body.add(shell);
+    body.add(buildShell(m, q, FRONT_HOLES));
     if (q !== 'low') body.add(buildPanels(m));
-    const windows = buildGreenhouse(m, DETAIL[q]);
-    windows.name = 'Windows';
+    const windows = buildWindows(m, q);
     proto.add(body, windows, buildFront(m, q), buildRear(m, q));
     if (q !== 'low') proto.add(buildDetails(m, q));
     if (interior) proto.add(buildInterior(m));
@@ -124,7 +121,7 @@ function wheelProto(q: Quality): THREE.Group {
  */
 export function createSportSedan(o: SportSedanOptions = {}): SportSedan {
   const q = o.quality ?? 'high';
-  const m = createMaterials({ color: o.color ?? 0x0b55d8, metallic: o.metallic ?? true, caliper: o.caliper });
+  const m = createMaterials({ color: o.color ?? 0x1262f0, metallic: o.metallic ?? true, caliper: o.caliper });
   // Le cache est construit avec les matériaux de référence : on s'assure qu'ils existent d'abord.
   protoMaterials();
 
@@ -176,7 +173,7 @@ export function createSportSedan(o: SportSedanOptions = {}): SportSedan {
     const spin = remap(wheelProto(wq).clone(), protoMaterials(), m);
     spin.name = `${name}Spin`;
     mirror.add(spin);
-    mirror.add(buildCaliper(m, front));
+    mirror.add(buildCaliper(m, front === p.z > 0));
     steer.add(mirror);
     wheelsG.add(steer);
     wheels.push({ name, steer, spin, front });

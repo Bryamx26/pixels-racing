@@ -1,107 +1,84 @@
 import * as THREE from 'three';
+import { mesh, type Quality } from './body';
 import type { SedanMaterials } from './materials';
-import { AXLE_F, BODY } from './spec';
-import { loft, sideZ, smooth, topAt, topY } from './shape';
-import { roofAt, B_PILLAR } from './body';
+import { FLANK, type P2, Sheet, TOP, onSide, patch, path, ribbon, rounded } from './shape';
 
-/**
- * Détails : rétroviseurs profilés (pied, coque peinte et noire, miroir, répétiteur), poignées
- * affleurantes, ouïes d'aile avant, antenne de toit en aileron de requin.
- */
-export function buildDetails(m: SedanMaterials, quality: 'high' | 'medium' | 'low'): THREE.Group {
+/** Rétroviseurs noirs, poignées, ouïes d'aile, antenne. */
+export function buildDetails(m: SedanMaterials, q: Quality): THREE.Group {
   const g = new THREE.Group();
   g.name = 'Details';
-  const hi = quality === 'high';
+  const hi = q === 'high';
 
-  // ----- Rétroviseurs -----
+  // ----- Rétroviseurs : coque noire en goutte, miroir, répétiteur, pied sur la porte -----
   const mirrors = new THREE.Group();
   mirrors.name = 'Mirrors';
-  const shellRings: THREE.Vector3[][] = [];
-  const NI = hi ? 14 : 8, NJ = hi ? 16 : 10;
-  for (let i = 0; i < NI; i++) {
-    const u = i / (NI - 1);
-    // Coque en goutte : arrondie devant, tronquée derrière (où se trouve le miroir).
-    const x = -0.06 + u * 0.2;
-    const k = Math.sqrt(Math.max(0, 1 - ((u - 0.15) / 0.85) ** 2)) * smooth(u / 0.15 + 0.4);
-    const ring: THREE.Vector3[] = [];
-    for (let j = 0; j < NJ; j++) {
-      const t = (j / NJ) * Math.PI * 2;
-      ring.push(new THREE.Vector3(x, Math.sin(t) * 0.055 * k, Math.cos(t) * 0.11 * k + 0.11));
-    }
-    shellRings.push(ring);
+  const shell = new THREE.SphereGeometry(1, hi ? 28 : 14, hi ? 18 : 10);
+  const p = shell.getAttribute('position') as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    let x = p.getX(i), y = p.getY(i), z = p.getZ(i);
+    // Forme de boîte arrondie, coupée net à l'arrière et effilée vers le bout.
+    const k = Math.max(Math.abs(x), Math.abs(y), Math.abs(z)) ** 0.45;
+    (x /= k), (y /= k), (z /= k);
+    x = Math.max(-0.5, x);
+    const t = (z + 1) / 2;
+    p.setXYZ(i, x * 0.085 * (1 - 0.3 * t) - 0.03 * t, y * 0.058 * (1 - 0.18 * t) + 0.018 * t + (y < 0 ? 0.012 * x : 0), z * 0.118);
   }
-  const shell = loft(shellRings, { caps: true, mat: (_i, j) => (Math.sin(((j + 0.5) / NJ) * Math.PI * 2) < -0.35 ? 1 : 0) });
-  for (const side of [-1, 1]) {
-    const mir = new THREE.Group();
-    mir.name = side < 0 ? 'MirrorLeft' : 'MirrorRight';
-    const s = new THREE.Mesh(shell, [m.paint, m.blackGloss]);
-    s.castShadow = true;
-    mir.add(s);
-    // Miroir à l'arrière de la coque.
-    const glass = new THREE.Mesh(new THREE.CircleGeometry(1, hi ? 20 : 10), m.chromeDark);
-    glass.scale.set(0.1, 0.046, 1);
-    glass.rotation.y = -Math.PI / 2;
-    glass.position.set(-0.058, 0, 0.11);
-    mir.add(glass);
-    // Répétiteur de clignotant sous la coque.
-    const rep = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.006, 0.12), side < 0 ? m.turnL : m.turnR);
-    rep.position.set(0.04, -0.05, 0.13);
-    mir.add(rep);
-    // Pied fin et aérodynamique.
-    const stalk = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.05, 0.12), m.blackGloss);
-    stalk.position.set(0.03, -0.045, -0.01);
-    stalk.rotation.x = 0.25;
-    mir.add(stalk);
-    const x = 0.56, y = topAt(0.56) + 0.06;
-    mir.position.set(x, y, side * (sideZ(x, topAt(x) - 0.05) - 0.08));
-    if (side < 0) mir.scale.z = -1;
-    mirrors.add(mir);
+  shell.computeVertexNormals();
+  const X = 0.56, Y = 1.075, Z = 0.945;
+  for (const s of [-1, 1]) {
+    const u = new THREE.Group();
+    u.name = s < 0 ? 'MirrorLeft' : 'MirrorRight';
+    const sh = mesh(shell, m.blackGloss);
+    sh.castShadow = true;
+    const gl = mesh(new THREE.CircleGeometry(1, 24), m.chromeDark);
+    gl.scale.set(0.095, 0.042, 1);
+    gl.rotation.y = -Math.PI / 2;
+    gl.position.set(-0.056, 0.008, 0.005);
+    const rep = mesh(new THREE.BoxGeometry(0.012, 0.007, 0.08), s < 0 ? m.turnL : m.turnR);
+    rep.position.set(0.069, 0.006, 0.02);
+    rep.rotation.y = 0.12;
+    const foot = mesh(new THREE.BoxGeometry(0.075, 0.022, 0.1), m.blackGloss);
+    foot.position.set(0.01, -0.052, -0.1);
+    foot.rotation.x = 0.35;
+    u.add(sh, gl, rep, foot);
+    u.scale.setScalar(1.12);
+    u.position.set(X, Y, s * Z);
+    if (s < 0) u.scale.z = -1.12;
+    mirrors.add(u);
   }
   g.add(mirrors);
 
-  // ----- Poignées affleurantes -----
+  // ----- Poignées de porte : barrette peinte dans une cuvette sombre -----
+  const cup = new Sheet(), bar = new Sheet();
+  for (const [x, y] of [[-0.0, 0.872], [-1.0, 0.922]] as const) {
+    const o: P2[] = [];
+    for (let k = 0; k < 24; k++) o.push([x + Math.cos((k / 24) * Math.PI * 2) * 0.1, y - 0.006 + Math.sin((k / 24) * Math.PI * 2) * 0.034]);
+    ribbon(cup, FLANK, onSide(o), 0.004, 0.002, 0, true);
+    ribbon(bar, FLANK, path(onSide([[x + 0.105, y - 0.004], [x + 0.05, y + 0.004], [x - 0.05, y + 0.006], [x - 0.105, y + 0.002]]), 14), 0.024, 0.022, 0.024);
+  }
   const handles = new THREE.Group();
   handles.name = 'Handles';
-  const handleGeo = new THREE.BoxGeometry(0.16, 0.022, 0.016);
-  for (const side of [-1, 1]) {
-    for (const x of [0.28, B_PILLAR - 0.42]) {
-      const y = topAt(x) - 0.13;
-      const h = new THREE.Mesh(handleGeo, m.chromeDark);
-      h.position.set(x, y, side * (sideZ(x, y) + 0.002));
-      handles.add(h);
-    }
-  }
+  handles.add(mesh(cup.geometry(), m.seal), mesh(bar.geometry(), m.paint));
   g.add(handles);
 
-  // ----- Ouïes derrière les roues avant -----
+  // ----- Ouïes : crosse noire qui lance la ligne de caractère -----
+  const gill = new Sheet(), blade = new Sheet();
+  patch(gill, FLANK, rounded(onSide([[1.335, 0.805], [1.25, 0.782], [1.06, 0.79], [1.06, 0.776], [1.19, 0.758], [1.135, 0.705], [1.16, 0.7], [1.255, 0.755]]), 0.006), 0.004, 0.03);
+  ribbon(blade, FLANK, path(onSide([[1.31, 0.795], [1.24, 0.772], [1.07, 0.783]]), 12), 0.008, 0.01, 0.006);
   const gills = new THREE.Group();
   gills.name = 'Gills';
-  for (const side of [-1, 1]) {
-    const x = AXLE_F - 0.52, y = 0.66;
-    const frame = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.012), m.blackGloss);
-    frame.position.set(x, y, side * (sideZ(x, y) + 0.002));
-    frame.rotation.z = 0.08;
-    gills.add(frame);
-    for (const dy of [-0.016, 0.016]) {
-      const fin = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.008, 0.016), m.chromeDark);
-      fin.position.set(x, y + dy, side * (sideZ(x, y) + 0.006));
-      fin.rotation.z = 0.08;
-      gills.add(fin);
-    }
-  }
+  gills.add(mesh(gill.geometry(), m.blackGloss), mesh(blade.geometry(), m.chromeDark));
   g.add(gills);
 
-  // ----- Antenne en aileron de requin -----
+  // ----- Antenne en aileron, au bout du toit -----
   const fin = new THREE.Shape();
   fin.moveTo(0, 0);
-  fin.lineTo(0.17, 0);
-  fin.quadraticCurveTo(0.05, 0.02, 0.0, 0.055);
-  fin.lineTo(0, 0);
-  const ant = new THREE.Mesh(new THREE.ExtrudeGeometry(fin, { depth: 0.04, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.01, bevelSegments: 3 }), m.paint);
-  const ax = BODY.roofRear + 0.02;
-  ant.position.set(ax - 0.17, roofAt(ax) + 0.02, -0.02);
-  ant.name = 'Antenna';
+  fin.lineTo(0.15, 0);
+  fin.quadraticCurveTo(0.05, 0.015, 0, 0.042);
+  const ant = mesh(new THREE.ExtrudeGeometry(fin, { depth: 0.02, bevelEnabled: true, bevelThickness: 0.01, bevelSize: 0.008, bevelSegments: 3 }), m.roof, 'Antenna');
+  const at = TOP(-0.95, 0, 0);
+  ant.position.set(-1.0, at.y - 0.008, -0.01);
+  ant.rotation.z = 0.12;
   g.add(ant);
-  void topY;
   return g;
 }

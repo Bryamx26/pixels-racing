@@ -1,141 +1,94 @@
 import * as THREE from 'three';
-import { mount, recess, softPolygon } from './front';
+import { mesh, type Quality } from './body';
 import type { SedanMaterials } from './materials';
-import { BODY, HALF } from './spec';
-import { endX, topY } from './shape';
+import { DETAIL, FLANK, Sheet, TOP, flankPoint, flankTop, frame, inset, onRear, onSide, patch, path, ribbon, rounded, sOfZ } from './shape';
 
-/**
- * Arrière : feux horizontaux en L avec segments LED (position, stop, clignotant, recul) qui
- * débordent sur l'aile, becquet de coffre, diffuseur à ailettes, quatre sorties d'échappement
- * creuses, plaque.
- */
-export function buildRear(m: SedanMaterials, quality: 'high' | 'medium' | 'low'): THREE.Group {
+/** Feu arrière : de la malle à la pointe sur l'aile (vues arrière et de profil). */
+const TAIL = rounded(
+  [...onRear([[0.345, 0.795], [0.36, 0.86], [0.47, 0.905], [0.6, 0.95]]), ...onSide([[-2.36, 0.985], [-2.24, 0.985], [-2.06, 0.957], [-2.05, 0.94], [-2.14, 0.89], [-2.3, 0.828]]), ...onRear([[0.68, 0.8], [0.5, 0.79]])],
+  0.015,
+);
+/** Partie basse noire : diffuseur et logements des échappements. */
+const VALANCE = rounded(
+  onRear([[0, 0.45], [0.42, 0.45], [0.53, 0.505], [0.68, 0.525], [0.83, 0.52], [0.845, 0.36], [0.8, 0.3], [0.4, 0.283], [0, 0.283], [-0.4, 0.283], [-0.8, 0.3], [-0.845, 0.36], [-0.83, 0.52], [-0.68, 0.525], [-0.53, 0.505], [-0.42, 0.45]]),
+  0.025,
+);
+
+export function buildRear(m: SedanMaterials, q: Quality): THREE.Group {
   const g = new THREE.Group();
   g.name = 'Rear';
-  const hi = quality === 'high';
+  const cell = DETAIL[q].cell * 1.5;
 
-  // ----- Feux arrière -----
+  // ----- Feux rouges horizontaux -----
   const lights = new THREE.Group();
   lights.name = 'RearLights';
-  // Chaque feu est en deux parties : une sur le coffre (face plate) et une qui tourne sur l'aile.
-  const outline: [number, number][] = [[-0.25, 0.04], [0.21, 0.058], [0.26, 0.03], [0.25, -0.05], [-0.21, -0.045], [-0.26, -0.006]];
-  for (const side of [-1, 1]) {
-    const lamp = new THREE.Group();
-    lamp.name = side < 0 ? 'TaillightLeft' : 'TaillightRight';
-    const part = (sx: number, inner: boolean) => {
-      const unit = new THREE.Group();
-      // Contour (z, y) côté droit, coordonnées de la pièce : x = +z ; sx l'allonge ou le raccourcit.
-      const base = outline.map(([a, b]) => [a * sx, b] as [number, number]);
-      const zy = side > 0 ? base : base.map(([a, b]) => [-a, b] as [number, number]).reverse();
-      const shape = softPolygon(zy, 0.016);
-      unit.add(recess(shape, 0.014, 0.006, { frame: m.blackGloss, wall: m.housing, back: m.tailLens }, 0.008, true));
-      const led = (w: number, h: number, x: number, y: number, mat: THREE.Material) => {
-        const b = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.006), mat);
-        b.position.set(x, y, -0.005);
-        unit.add(b);
-      };
-      const hw = 0.26 * sx;
-      if (inner) {
-        // Barre haute et basse de la signature, stop au centre, clignotant et recul côté plaque.
-        led(hw * 1.7, 0.016, side * hw * 0.1, 0.026, m.tail);
-        led(hw * 1.6, 0.012, side * hw * 0.12, -0.032, m.tail);
-        led(hw * 0.8, 0.022, side * hw * 0.25, -0.004, m.brake);
-        led(0.07, 0.016, side * -hw * 0.7, -0.006, side < 0 ? m.turnL : m.turnR);
-        led(0.05, 0.014, side * -hw * 0.7, 0.016, m.reverse);
-      } else {
-        // Coin de l'aile : retour en L de la signature.
-        led(hw * 1.6, 0.016, side * -hw * 0.1, 0.026, m.tail);
-        led(0.016, 0.07, side * hw * 0.78, -0.004, m.tail);
-        led(hw * 1.5, 0.012, side * -hw * 0.1, -0.032, m.tail);
-      }
-      const cover = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, { depth: 0.006, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 2 }), m.lensClear);
-      cover.position.z = 0.003;
-      unit.add(cover);
-      return unit;
-    };
-    const cy = 0.915;
-    const zi = side * 0.46, zo = side * 0.755;
-    lamp.add(mount(part(0.62, true), endX(zi, cy, -1) - 0.012, cy, zi, -1, side * 0.03, 0.05));
-    lamp.add(mount(part(0.36, false), endX(zo, cy, -1) - 0.012, cy, zo, -1, side * 0.47, 0.05));
-    lights.add(lamp);
+  const lens = new Sheet(), rim = new Sheet(), tail = new Sheet(), brake = new Sheet(), turn = new Sheet(), rev = new Sheet();
+  patch(lens, FLANK, TAIL, q === 'low' ? 0.014 : 0.005, cell);
+  if (q !== 'low') {
+    frame(rim, FLANK, TAIL, 0.006, 0.008, 0);
+    // Signature en L : une boucle sur l'aile, une autre sur la malle.
+    const outer = [...onRear([[0.66, 0.945]]), ...onSide([[-2.36, 0.962], [-2.24, 0.962], [-2.13, 0.945], [-2.2, 0.9], [-2.32, 0.852]]), ...onRear([[0.665, 0.83]])];
+    ribbon(tail, FLANK, path(outer, 50), 0.012, 0.007);
+    ribbon(tail, FLANK, path(onRear([[0.605, 0.918], [0.5, 0.88], [0.4, 0.835], [0.6, 0.83]]), 30), 0.01, 0.007);
+    ribbon(brake, FLANK, path([...onSide([[-2.24, 0.925], [-2.34, 0.91]]), ...onRear([[0.67, 0.89]])], 14), 0.02, 0.007);
+    ribbon(brake, FLANK, path(onRear([[0.605, 0.872], [0.5, 0.855]]), 8), 0.014, 0.007);
+    ribbon(turn, FLANK, path([...onSide([[-2.27, 0.89], [-2.35, 0.876]]), ...onRear([[0.67, 0.858]])], 12), 0.012, 0.007);
+    ribbon(rev, FLANK, path(onRear([[0.6, 0.85], [0.47, 0.845]]), 8), 0.01, 0.0072);
+  } else patch(tail, FLANK, inset(TAIL, 0.02), 0.018, 0.06);
+  for (const s of [1, -1] as const) {
+    const u = new THREE.Group();
+    u.name = s < 0 ? 'TaillightLeft' : 'TaillightRight';
+    u.add(mesh(lens.geometry(s), m.tailLens), mesh(rim.geometry(s), m.blackGloss), mesh(tail.geometry(s), m.tail), mesh(brake.geometry(s), m.brake), mesh(turn.geometry(s), s < 0 ? m.turnL : m.turnR), mesh(rev.geometry(s), m.reverse));
+    lights.add(u);
   }
   g.add(lights);
 
-  // ----- Becquet de coffre (peint) -----
-  const lipShape = new THREE.Shape();
-  lipShape.moveTo(0, 0);
-  lipShape.lineTo(0.09, 0);
-  lipShape.quadraticCurveTo(0.03, 0.012, -0.012, 0.026);
-  lipShape.lineTo(0, 0);
-  const width = 1.36;
-  const spoiler = new THREE.Mesh(new THREE.ExtrudeGeometry(lipShape, { depth: width, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.004, bevelSegments: 2 }), m.paint);
-  // Profil dans le plan (x, y) de la voiture, extrudé en travers.
-  const sx = -HALF + 0.085;
-  spoiler.position.set(sx - 0.07, topY(sx, 0) - 0.006, -width / 2);
-  spoiler.rotation.y = 0;
-  spoiler.name = 'Spoiler';
+  // ----- Becquet fin au bord de la malle -----
+  const sp = new Sheet();
+  const rows: THREE.Vector3[][] = [];
+  const n = q === 'low' ? 8 : 28;
+  for (let k = 0; k <= n; k++) {
+    const u = k / n, s = sOfZ(0.7 * (1 - u), -1), y = flankTop(s), e = flankPoint(s, y);
+    const h = 0.026 * Math.min(1, u * 5 + 0.05);
+    const inX = e.x + 0.1;
+    rows.push([new THREE.Vector3(inX, TOP(inX, e.z, 0.002).y, e.z), new THREE.Vector3(e.x + 0.03, y + h * 0.75 + 0.004, e.z), new THREE.Vector3(e.x - 0.03, y + h, e.z), new THREE.Vector3(e.x - 0.028, y + h - 0.012, e.z), new THREE.Vector3(e.x + 0.004, y - 0.018, e.z)]);
+  }
+  const up = [new THREE.Vector3(-0.2, 1, 0), new THREE.Vector3(-0.2, 1, 0), new THREE.Vector3(-1, 0, 0), new THREE.Vector3(-0.5, -1, 0)];
+  for (let k = 0; k < n; k++) for (let j = 0; j < 4; j++) sp.quad(rows[k][j], rows[k + 1][j], rows[k + 1][j + 1], rows[k][j + 1], up[j].clone().normalize());
+  const spoiler = mesh(sp.geometry(), m.blackGloss, 'Spoiler');
   spoiler.castShadow = true;
   g.add(spoiler);
 
-  // ----- Diffuseur : ailettes verticales -----
+  // ----- Bas de bouclier noir, diffuseur à ailettes -----
   const diff = new THREE.Group();
   diff.name = 'Diffuser';
-  for (const z of [-0.3, -0.12, 0.12, 0.3]) {
-    const fin = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.07, 0.012), m.blackGloss);
-    fin.position.set(endX(z, 0.32, -1) + 0.08, 0.29, z);
-    diff.add(fin);
+  const val = new Sheet(), fins = new Sheet(), crease = new Sheet(), refl = new Sheet();
+  patch(val, FLANK, VALANCE, q === 'low' ? 0.014 : 0.004, cell);
+  if (q !== 'low') {
+    for (const z of [0.115, 0.27]) ribbon(fins, FLANK, path(onRear([[z, 0.43], [z + 0.012, 0.36], [z + 0.02, 0.27]]), 8), 0.012, 0.03, 0.04);
+    ribbon(fins, FLANK, path(onRear([[0.43, 0.3], [0.37, 0.405], [0.33, 0.425], [0, 0.427]]), 30), 0.014, 0.016, 0.02);
+    // Arête peinte au-dessus des échappements, comme deux sourcils.
+    ribbon(crease, FLANK, path(onRear([[0.42, 0.466], [0.53, 0.523], [0.68, 0.543], [0.84, 0.538]]), 24), 0.022, 0.012, 0.016);
+    ribbon(refl, FLANK, path(onRear([[0.62, 0.478], [0.78, 0.486]]), 8), 0.016, 0.008, 0.006);
   }
-  // Catadioptres.
-  for (const side of [-1, 1]) {
-    const r = new THREE.Mesh(new THREE.BoxGeometry(0.01, 0.022, 0.1), m.brake);
-    r.position.set(endX(side * 0.78, 0.4, -1) - 0.002, 0.4, side * 0.78);
-    r.rotation.y = side * 0.5;
-    diff.add(r);
-  }
+  diff.add(mesh(val.geometry(1), m.blackGloss, 'Valance'), mesh(fins.geometry(), m.trimCarbon, 'Fins'), mesh(crease.geometry(), m.paint), mesh(refl.geometry(), m.brake, 'Reflectors'));
   g.add(diff);
 
-  // ----- Quatre sorties d'échappement -----
+  // ----- Quatre sorties d'échappement creuses -----
   const exhaust = new THREE.Group();
   exhaust.name = 'Exhaust';
-  const seg = hi ? 28 : 14;
-  const pipe = new THREE.CylinderGeometry(0.047, 0.047, 0.16, seg, 1, true);
-  pipe.rotateZ(Math.PI / 2);
-  const lipR = new THREE.TorusGeometry(0.047, 0.006, 6, seg);
-  lipR.rotateY(Math.PI / 2);
-  const inner = new THREE.CircleGeometry(0.044, seg);
-  inner.rotateY(-Math.PI / 2);
-  for (const side of [-1, 1]) {
-    for (const k of [0.47, 0.6]) {
-      const z = side * k, y = 0.255;
-      const x = endX(z, 0.3, -1) - 0.02;
-      const p = new THREE.Mesh(pipe, m.exhaust);
-      p.position.set(x + 0.07, y, z);
-      exhaust.add(p);
-      const l = new THREE.Mesh(lipR, m.exhaust);
-      l.position.set(x - 0.01, y, z);
-      exhaust.add(l);
-      const d = new THREE.Mesh(inner, m.cavity);
-      d.position.set(x + 0.05, y, z);
-      exhaust.add(d);
-    }
+  const seg = q === 'high' ? 32 : 14, R = 0.05;
+  const pipe = new THREE.CylinderGeometry(R, R, 0.16, seg, 1, true).rotateZ(Math.PI / 2);
+  const lipR = new THREE.TorusGeometry(R, 0.006, 8, seg).rotateY(Math.PI / 2);
+  const hole = new THREE.CircleGeometry(R, seg).rotateY(-Math.PI / 2);
+  for (const k of [0.535, 0.655, -0.535, -0.655]) {
+    const e = flankPoint(sOfZ(Math.abs(k), -1), 0.36), y = 0.355;
+    const p = mesh(pipe, m.exhaust), l = mesh(lipR, m.exhaust), d = mesh(hole, m.cavity);
+    p.position.set(e.x + 0.055, y, k);
+    l.position.set(e.x - 0.025, y, k);
+    d.position.set(e.x - 0.008, y, k);
+    exhaust.add(p, l, d);
   }
   g.add(exhaust);
-
-  // ----- Séparation coffre / bouclier -----
-  const seamPts: THREE.Vector3[] = [];
-  for (let k = 0; k <= 24; k++) {
-    const z = -0.86 + (1.72 * k) / 24;
-    seamPts.push(new THREE.Vector3(endX(z, 0.8, -1) - 0.0015, 0.8, z));
-  }
-  const seam = new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(seamPts), 48, 0.0032, 4, false), m.seal);
-  seam.name = 'BumperSeam';
-  g.add(seam);
-
-  // ----- Plaque arrière -----
-  const plate = new THREE.Mesh(new THREE.BoxGeometry(0.008, 0.11, 0.52), m.plate);
-  plate.position.set(endX(0, 0.72, -1) - 0.004, 0.72, 0);
-  plate.rotation.z = 0.06;
-  g.add(plate);
-  void BODY;
   return g;
 }

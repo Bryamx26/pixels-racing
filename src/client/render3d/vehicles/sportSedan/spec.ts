@@ -8,19 +8,19 @@ export const SPEC = {
   length: 4.97,
   width: 1.9,
   widthMirrors: 2.1,
-  height: 1.47,
-  wheelbase: 2.98,
+  height: 1.487,
+  wheelbase: 2.982,
   groundClearance: 0.12,
   /** Voies avant et arrière (centre des pneus). */
-  trackFront: 1.63,
-  trackRear: 1.63,
-  /** Roues : diamètre extérieur 0,68 m, jante 20 pouces, pneus de 275 mm. */
-  wheelRadius: 0.34,
-  rimRadius: 0.254,
+  trackFront: 1.6,
+  trackRear: 1.6,
+  /** Roues : diamètre extérieur 0,67 m, grandes jantes à flanc de pneu fin (comme sur l'image). */
+  wheelRadius: 0.336,
+  rimRadius: 0.276,
   tyreWidth: 0.275,
   mass: 1970,
-  /** Porte-à-faux avant : l'essieu avant est à 0,95 m du nez. */
-  frontOverhang: 0.95,
+  /** Porte-à-faux avant : l'essieu avant est à 0,86 m du nez. */
+  frontOverhang: 0.86,
 } as const;
 
 export const HALF = SPEC.length / 2;
@@ -28,28 +28,7 @@ export const HALF = SPEC.length / 2;
 export const AXLE_F = HALF - SPEC.frontOverhang;
 export const AXLE_R = AXLE_F - SPEC.wheelbase;
 /** Rayon des passages de roues (un peu plus que la roue). */
-export const ARCH_R = SPEC.wheelRadius + 0.045;
-
-/** Repères de la caisse (mètres). */
-export const BODY = {
-  /** Bas de caisse. */
-  sill: 0.19,
-  /** Ligne de ceinture (bas des vitres) au milieu de la voiture. */
-  belt: 0.97,
-  /** Capot au pied du pare-brise et au nez. */
-  cowl: 0.93,
-  nose: 0.71,
-  /** Bord du coffre. */
-  deck: 1.03,
-  /** Pied du pare-brise, début et fin du pavillon, pied de la lunette arrière (x). */
-  wsBase: 0.8,
-  roofFront: -0.12,
-  roofRear: -1.02,
-  rearGlassBase: -1.66,
-  roof: 1.47,
-  /** Demi-largeur maximale (épaules et ailes). */
-  halfWidth: SPEC.width / 2,
-};
+export const ARCH_R = 0.385;
 
 /** Points utiles au jeu et à une physique de véhicule (mètres, repère du modèle). */
 export const VEHICLE_DATA = {
