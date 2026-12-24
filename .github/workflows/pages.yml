@@ -30,9 +30,6 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
-        env:
-          # Pas de serveur de jeu sur Pages : les boutons en ligne sont masqués.
-          VITE_STATIC: '1'
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

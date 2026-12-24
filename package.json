@@ -1,27 +1,23 @@
 {
   "name": "pixels-racing",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "private": true,
   "type": "module",
-  "description": "Jeu de course et de rallye en 3D, multijoueur en ligne, jouable sur PC et mobile.",
+  "description": "Simulation de conduite en 3D dans le navigateur : physique de véhicule réaliste, carrosserie déformable, volant à retour de force.",
   "scripts": {
-    "start": "npm run build && npm run serve",
+    "dev": "vite",
     "build": "vite build",
-    "serve": "tsx src/server/index.ts",
-    "dev": "concurrently -k -n server,client -c yellow,cyan \"tsx watch src/server/index.ts\" \"vite\"",
+    "start": "vite build && vite preview --host",
     "typecheck": "tsc --noEmit",
     "test": "tsx tests/run.ts"
   },
   "dependencies": {
-    "three": "^0.180.0",
-    "tsx": "^4.19.0",
-    "ws": "^8.18.0"
+    "three": "^0.180.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
     "@types/three": "^0.180.0",
-    "@types/ws": "^8.5.12",
-    "concurrently": "^9.0.0",
+    "tsx": "^4.19.0",
     "typescript": "^5.6.0",
     "vite": "^6.0.0"
   }
