@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Pixels Racing — simulation</title>
+    <link rel="stylesheet" href="./ui/styles.css" />
+  </head>
+  <body>
+    <canvas id="view"></canvas>
+    <div id="hud" hidden>
+      <div class="lap">
+        <div><span class="k">TOUR</span> <b id="lapNo">1</b></div>
+        <div><span class="k">EN COURS</span> <b id="lapCur">0:00.000</b></div>
+        <div><span class="k">PRÉCÉDENT</span> <b id="lapLast">—</b></div>
+        <div><span class="k">MEILLEUR</span> <b id="lapBest">—</b></div>
+        <div id="delta"></div>
+      </div>
+      <canvas id="map" width="220" height="140"></canvas>
+      <div class="dash">
+        <div class="leds" id="leds"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        <div class="rpm"><div id="rpmBar"></div><div class="redzone"></div></div>
+        <div class="row">
+          <div class="gear" id="gear">N</div>
+          <div class="speed"><b id="speed">0</b><span>km/h</span></div>
+        </div>
+        <div class="small"><span id="rpm">800</span> tr/min · turbo <span id="boost">0.0</span> bar · <span id="gbMode">AUTO</span></div>
+        <div class="flags" id="flags"></div>
+      </div>
+      <div class="inputs">
+        <div class="steer"><div id="steerDot"></div></div>
+        <div class="pedals">
+          <div><div id="pClutch"></div><span>E</span></div>
+          <div><div id="pBrake"></div><span>F</span></div>
+          <div><div id="pGas"></div><span>A</span></div>
+        </div>
+      </div>
+      <div class="damage" id="damage" title="Dégâts">
+        <svg viewBox="0 0 60 110"><rect x="8" y="5" width="44" height="100" rx="14" fill="none" stroke="#fff6" stroke-width="2"/>
+          <rect id="dmgFront" x="12" y="8" width="36" height="22" rx="8"/><rect id="dmgLeft" x="10" y="32" width="10" height="46"/>
+          <rect id="dmgRight" x="40" y="32" width="10" height="46"/><rect id="dmgRoof" x="22" y="40" width="16" height="30"/>
+          <rect id="dmgRear" x="12" y="80" width="36" height="22" rx="8"/></svg>
+      </div>
+      <div class="camname" id="camName"></div>
+      <div class="toast" id="toast"></div>
+    </div>
+
+    <div id="menu" class="screen">
+      <div class="panel">
+        <h1>PIXELS <em>RACING</em></h1>
+        <p class="sub">Simulation · Tempête 600 ch · circuit du Val d'Orage</p>
+        <button id="play" class="big">CONDUIRE</button>
+        <button data-open="settings">RÉGLAGES</button>
+        <button data-open="help">COMMANDES</button>
+        <p class="hint" id="deviceHint"></p>
+      </div>
+    </div>
+
+    <div id="pause" class="screen" hidden>
+      <div class="panel">
+        <h2>PAUSE</h2>
+        <button id="resume" class="big">REPRENDRE</button>
+        <button id="restart">RECOMMENCER (VOITURE RÉPARÉE)</button>
+        <button data-open="settings">RÉGLAGES</button>
+        <button data-open="help">COMMANDES</button>
+        <button id="quit">MENU PRINCIPAL</button>
+      </div>
+    </div>
+
+    <div id="settings" class="screen" hidden>
+      <div class="panel wide">
+        <h2>RÉGLAGES</h2>
+        <div class="cols">
+          <section>
+            <h3>Voiture</h3>
+            <label>Boîte de vitesses
+              <select data-s="gearbox"><option value="auto">Automatique</option><option value="sequential">Séquentielle (palettes)</option><option value="manual">Manuelle (levier en H + embrayage)</option></select>
+            </label>
+            <label class="check"><input type="checkbox" data-s="autoClutch" /> Embrayage automatique</label>
+            <label class="check"><input type="checkbox" data-s="abs" /> ABS</label>
+            <label class="check"><input type="checkbox" data-s="tcs" /> Antipatinage</label>
+            <label>Transmission
+              <select data-s="drive"><option value="AWD">4 roues motrices (dominante arrière)</option><option value="RWD">Propulsion</option></select>
+            </label>
+          </section>
+          <section>
+            <h3>Volant</h3>
+            <label class="check"><input type="checkbox" data-s="wheel" /> Utiliser le volant</label>
+            <label>Rotation du volant physique <output data-o="device"></output>
+              <input type="range" min="180" max="1080" step="10" data-s="device" /></label>
+            <button data-a="calib" class="small">CALIBRER (VOLANT, PÉDALES, LEVIER)</button>
+            <div id="calib" class="calib" hidden></div>
+            <h3>Retour de force</h3>
+            <p class="note" id="ffbState"></p>
+            <button data-a="ffb" class="small">CONNECTER LE RETOUR DE FORCE</button>
+            <label>Force <output data-o="ffbStrength"></output>
+              <input type="range" min="0" max="100" step="5" data-s="ffbStrength" /></label>
+            <label class="check"><input type="checkbox" data-s="ffbInvert" /> Inverser le sens</label>
+            <button data-a="ffbTest" class="small">TEST (TIRE À DROITE)</button>
+          </section>
+          <section>
+            <h3>Image et son</h3>
+            <label>Champ de vision cockpit <output data-o="fov"></output>
+              <input type="range" min="40" max="90" step="1" data-s="fov" /></label>
+            <label>Résolution <output data-o="resolution"></output>
+              <input type="range" min="50" max="100" step="5" data-s="resolution" /></label>
+            <label class="check"><input type="checkbox" data-s="shadows" /> Ombres</label>
+            <label>Volume <output data-o="volume"></output>
+              <input type="range" min="0" max="100" step="5" data-s="volume" /></label>
+          </section>
+        </div>
+        <button data-close class="big">OK</button>
+      </div>
+    </div>
+
+    <div id="help" class="screen" hidden>
+      <div class="panel wide">
+        <h2>COMMANDES</h2>
+        <div class="cols">
+          <section>
+            <h3>Volant G29</h3>
+            <p>Volant 900° calé 1:1 sur celui de la voiture. Pédales : accélérateur, frein, embrayage.</p>
+            <p>Levier en H : 1re à 6e et marche arrière (enfoncer le levier). Débraie pour passer, sinon ça craque.</p>
+            <p>Palettes : rapports en séquentielle. △ caméra, OPTIONS remise en piste, ENTRÉE démarreur.</p>
+          </section>
+          <section>
+            <h3>Clavier (AZERTY ; en QWERTY, mêmes positions)</h3>
+            <p><b>Z ↑</b> accélérer · <b>S ↓</b> freiner · <b>Q ←</b> <b>D →</b> tourner</p>
+            <p><b>Espace</b> frein à main · <b>Maj gauche</b> embrayage · <b>E</b> rapport + · <b>A</b> rapport −</p>
+            <p><b>C</b> caméra · <b>W</b> / <b>X</b> regarder à gauche / à droite · <b>V</b> derrière · <b>R</b> remise en piste</p>
+            <p><b>I</b> démarreur (moteur calé) · <b>L</b> phares · <b>H</b> tableau de bord · <b>Retour arrière</b> réparer · <b>Échap</b> pause</p>
+          </section>
+          <section>
+            <h3>Manette</h3>
+            <p>Stick gauche : direction · RT / LT : gaz / frein · A : frein à main · X : embrayage</p>
+            <p>RB / LB : rapports · Y : caméra · VIEW : remise en piste · MENU : pause</p>
+          </section>
+        </div>
+        <button data-close class="big">OK</button>
+      </div>
+    </div>
+    <script type="module" src="./main.ts"></script>
+  </body>
+</html>
