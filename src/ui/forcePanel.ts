@@ -72,6 +72,6 @@ export class ForcePanel {
     if (!write) return;
     const s = ffb.signal;
     this.sent(wheel ? `${num(ffb.force * 100)} %` : '–');
-    this.note(!wheel ? 'Aucun volant utilisé' : !ffb.connected ? 'Retour de force non connecté' : s.auto < 0.97 ? `Gain réduit à ${num(s.auto * 100)} % : moteur saturé` : `${num(hz)} mises à jour par seconde`);
+    this.note(!wheel ? 'Aucun volant utilisé' : ffb.problem ? 'Le volant refuse les forces' : !ffb.connected ? 'Retour de force non connecté' : s.auto < 0.97 ? `Gain réduit à ${num(s.auto * 100)} % : moteur saturé` : `${num(hz)} mises à jour par seconde`);
   }
 }
