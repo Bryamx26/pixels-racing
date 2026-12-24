@@ -2,7 +2,7 @@
 <html lang="fr">
   <head>
     <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no" />
     <title>Pixels Racing — simulation</title>
     <link rel="stylesheet" href="./ui/styles.css" />
   </head>
@@ -49,6 +49,24 @@
       <div class="camname" id="camName"></div>
       <div class="toast" id="toast"></div>
     </div>
+
+    <div id="touch" hidden>
+      <div id="tSteer"><svg id="tWheel" viewBox="0 0 200 200" aria-label="Volant">
+        <circle cx="100" cy="100" r="86" fill="#0b0d1255" stroke="#15181f" stroke-width="22"/>
+        <circle cx="100" cy="100" r="86" fill="none" stroke="#ffffff30" stroke-width="2"/>
+        <path d="M22 92 L74 84 L126 84 L178 92 L178 108 L128 114 L112 124 L110 180 L90 180 L88 124 L72 114 L22 108 Z" fill="#20242e" stroke="#ffffff30"/>
+        <rect x="94" y="4" width="12" height="20" rx="2" fill="#2f7bff"/></svg></div>
+      <div id="tArrows"><button data-hold="left" aria-label="Gauche">◀</button><button data-hold="right" aria-label="Droite">▶</button></div>
+      <div id="tPedals">
+        <button id="tClutch" data-hold="clutch">EMBR.</button>
+        <div id="tBrake" class="tpedal" role="button" aria-label="Frein"><div class="fill"></div><span>FREIN</span></div>
+        <div id="tGas" class="tpedal" role="button" aria-label="Accélérateur"><div class="fill"></div><span>GAZ</span></div>
+      </div>
+      <div id="tSide"><button data-hold="handbrake">FREIN À MAIN</button>
+        <div id="tGears"><button data-hold="down" aria-label="Rapport inférieur">−</button><button data-hold="up" aria-label="Rapport supérieur">+</button></div></div>
+      <div id="tTop"><button data-tap="pause">PAUSE</button><button data-tap="camera">VUE</button><button data-hold="back">ARRIÈRE</button><button data-tap="reset">REMETTRE</button><button data-tap="lights">PHARES</button><button id="tStart" data-hold="starter">DÉMARRER</button></div>
+    </div>
+    <div id="rotate" hidden><b>Tourne ton téléphone</b><span>Le jeu se joue à l'horizontale.</span></div>
 
     <div id="menu" class="screen">
       <div class="panel">
@@ -117,6 +135,14 @@
             <p class="note">Dans G HUB, coupe « Ressort de centrage » et règle la rotation sur 900°.</p>
           </section>
           <section>
+            <h3>Écran tactile</h3>
+            <label>Commandes à l'écran
+              <select data-s="touchShow"><option value="auto">Automatique</option><option value="on">Toujours</option><option value="off">Jamais</option></select></label>
+            <label>Direction
+              <select data-s="touchSteer"><option value="wheel">Volant à tourner</option><option value="arrows">Flèches</option><option value="tilt">Inclinaison du téléphone</option></select></label>
+            <label>Angle pour braquer à fond <output data-o="touchLock"></output>
+              <input type="range" min="80" max="270" step="10" data-s="touchLock" /></label>
+            <p class="note" id="touchNote"></p>
             <h3>Image et son</h3>
             <label>Champ de vision cockpit <output data-o="fov"></output>
               <input type="range" min="40" max="90" step="1" data-s="fov" /></label>
@@ -152,6 +178,9 @@
             <p><b>I</b> démarreur (moteur calé) · <b>L</b> phares · <b>H</b> tableau de bord · <b>Retour arrière</b> réparer · <b>Échap</b> pause</p>
           </section>
           <section>
+            <h3>Téléphone</h3>
+            <p>Fais tourner le volant au doigt. Quand tu le lâches, les pneus le ramènent, comme dans la vraie voiture.</p>
+            <p>Pédales : plus ton doigt est haut, plus tu appuies. À l'arrêt, garde le frein pour reculer (boîte automatique).</p>
             <h3>Manette</h3>
             <p>Stick gauche : direction · RT / LT : gaz / frein · A : frein à main · X : embrayage</p>
             <p>RB / LB : rapports · Y : caméra · VIEW : remise en piste · MENU : pause</p>

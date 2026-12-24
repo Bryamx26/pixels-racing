@@ -5,6 +5,7 @@
  */
 import { clamp } from '../physics/math';
 import type { DriverInput } from '../physics/vehicle';
+import { shape, unshape, type TouchControls } from './touch';
 
 export interface WheelConfig {
   enabled: boolean;
@@ -94,6 +95,8 @@ export class Controls {
   carLockDeg = 900;
   /** Rotation imposée au volant par le retour de force quand il est connecté (degrés). */
   hardwareRange: number | null = null;
+  /** Commandes à l'écran (null : aucune). */
+  touch: TouchControls | null = null;
   private kbSteer = 0;
   private prevButtons = new Map<number, boolean[]>();
 
@@ -130,7 +133,8 @@ export class Controls {
     const v = Math.abs(speed);
     // Braquage qui donne ~1,1 g à cette vitesse, plus une marge pour la dérive.
     const assistMax = clamp((((wheelbase * 9.81 * 1.1) / Math.max(v * v, 1) + 0.09) / lockRad), 0.12, 1);
-    const target = (kr ? 1 : 0) - (kl ? 1 : 0);
+    const t = this.touch;
+    const target = clamp((kr ? 1 : 0) - (kl ? 1 : 0) + (t?.arrow ?? 0), -1, 1);
     // Touche relâchée = volant lâché : ce sont les pneus qui le ramènent, pas le jeu.
     let hands: DriverInput['hands'] = target ? 'driver' : 'free';
     if (target) {
@@ -153,6 +157,29 @@ export class Controls {
     actions.repair = this.hit('Backspace');
     actions.look = (this.key('KeyX') ? 1 : 0) - (this.key('KeyZ') ? 1 : 0);
     if (this.key('KeyV')) actions.look = 2;
+
+    // --- Écran tactile ---
+    if (t) {
+      // À haute vitesse, la butée du volant à l'écran donne un braquage utile (au-delà de la limite).
+      const reach = Math.min(1, assistMax * 1.5);
+      if (t.steer !== null) {
+        steer = shape(t.steer) * reach;
+        hands = 'driver';
+      }
+      t.draw(clamp(unshape(column / reach), -1, 1));
+      throttle = Math.max(throttle, t.throttle);
+      brake = Math.max(brake, t.brake);
+      if (t.held.has('handbrake')) handbrake = 1;
+      if (t.held.has('clutch')) clutch = 1;
+      input.shiftUp ||= t.held.has('up');
+      input.shiftDown ||= t.held.has('down');
+      input.starter ||= t.held.has('starter');
+      if (t.held.has('back')) actions.look = 2;
+      actions.camera ||= t.take('camera');
+      actions.reset ||= t.take('reset');
+      actions.pause ||= t.take('pause');
+      actions.lights ||= t.take('lights');
+    }
 
     // --- Manettes et volant ---
     this.usingWheel = false;

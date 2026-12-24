@@ -33,7 +33,7 @@ interface QualityLevel {
 }
 
 const LEVELS: Record<Quality, QualityLevel> = {
-  low: { shadow: 1024, post: null, pixelRatio: 1, tufts: 0, sky: 512 },
+  low: { shadow: 1024, post: null, pixelRatio: 1.5, tufts: 0, sky: 512 },
   medium: { shadow: 2048, post: { samples: 2, ao: 0, bloom: 0.22 }, pixelRatio: 1.25, tufts: 1, sky: 1024 },
   high: { shadow: 4096, post: { samples: 4, ao: 10, bloom: 0.22 }, pixelRatio: 1.5, tufts: 2, sky: 1024 },
   ultra: { shadow: 4096, post: { samples: 4, ao: 18, bloom: 0.22 }, pixelRatio: 2, tufts: 3, sky: 2048 },
