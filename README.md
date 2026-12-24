@@ -91,10 +91,32 @@ pneus avant le ramènent, et il s'allège quand l'avant glisse. Le jeu coupe aus
 interne du G29. Tant que le retour de force n'est pas connecté, ce ressort reste actif : le jeu
 l'indique en bas de l'écran.
 
-Chaîne du retour de force (250 Hz, indépendante de l'affichage) : couple de crémaillère →
-séparation effort/détails → amortissement → lissage → compression douce (anti-saturation) →
-limite de force et de variation → moteur. Chaque étape a son réglage (`src/input/ffbSignal.ts`).
-Une barre au tableau de bord montre la force envoyée et signale la saturation.
+### Le retour de force : physique d'un côté, effets de l'autre
+
+Le jeu parle au G29 directement depuis le navigateur (WebHID, protocole classique de Logitech) :
+aucun programme à installer. Boucle à 250 Hz, indépendante de l'affichage.
+
+1. **Couple physique** (`Vehicle.steerTorque`, détail dans `steerForces`,
+   `src/physics/steeringForces.ts`) : moment autour des pivots avant des forces que la simulation
+   applique vraiment. Sept origines, dont la somme est exactement le couple : auto-alignement du
+   pneu, force latérale et chasse, charge (poids, bosses, suspension), traction et freinage, gomme
+   tordue, colonne, chocs sur les roues.
+2. **Effets ajoutés** (`src/input/ffbEffects.ts`) : amortissement (40 % d'origine, contre les
+   oscillations dues au retard du volant), friction, force de centrage et grain des surfaces
+   (tous à 0 % d'origine). Ils ne se mélangent jamais au couple physique.
+3. **Mise en forme** (`src/input/ffbSignal.ts`) : effort et détails séparés, lissage, sensibilité,
+   gain global, anti-saturation, compression douce, force maximale, protection des chocs.
+
+**Paramètres → Effets ajoutés → Voir les forces en conduite** affiche tout cela en direct.
+
+![Forces au volant en direct](docs/forces-volant.jpg)
+
+Une surface peut régler son grain avec le champ `ffb` de `SURFACES`
+(`src/physics/surfaceFfb.ts`) ; ses vraies vibrations viennent de son relief.
+
+Limites : Chrome ou Edge sur ordinateur ; G29, G27, G25, Driving Force et G923 PlayStation (pas
+les G920 et G923 Xbox, qui parlent un autre protocole) ; le moteur d'un G29 (environ 2 N·m, 256
+niveaux) est plus faible qu'une vraie direction, d'où le gain et la compression.
 
 ## Le rendu (src/render)
 

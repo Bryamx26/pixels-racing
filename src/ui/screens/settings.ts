@@ -4,7 +4,8 @@
  */
 import { DEFAULT_PEDALS, G29_DEFAULT, shapePedal, type PedalTuning } from '../../input/controls';
 import { WheelFfb } from '../../input/ffb';
-import { DEFAULT_TUNING, FULL_NM, softClip, type FfbTuning } from '../../input/ffbSignal';
+import { dampingTorque, frictionTorque } from '../../input/ffbEffects';
+import { DEFAULT_TUNING, FULL_NM, sensitive, softClip, type FfbTuning } from '../../input/ffbSignal';
 import { shape, TOUCH_DEFAULT } from '../../input/touch';
 import { DEFAULT_ASSISTS } from '../../physics/vehicle';
 import { LIGHTS } from '../../render/lightShots';
@@ -28,7 +29,7 @@ const YES: [string, Value][] = [['Oui', true], ['Non', false]];
 export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Promise<string>): Screen {
   const { settings: s, car, scene } = game;
   const pct = (label: string, get: () => number, set: (v: number) => void, max = 100, step = 5, hint?: string, min = 0): Range => ({ label, hint, min, max, step, unit: '%', get: () => Math.round(get() * 100), set: (v) => set(v / 100) });
-  const ff = (k: keyof FfbTuning, label: string, max = 100, step = 5, hint?: string, min = 0) => pct(label, () => s.ffb[k], (v) => (s.ffb[k] = v), max, step, hint, min);
+  const ff = (k: Exclude<keyof FfbTuning, 'autoGain'>, label: string, max = 100, step = 5, hint?: string, min = 0) => pct(label, () => s.ffb[k], (v) => (s.ffb[k] = v), max, step, hint, min);
   const dead = (k: keyof PedalTuning, label: string) => pct(label, () => s.pedals[k], (v) => (s.pedals[k] = v), 20, 1);
   const pick = <T extends object, K extends keyof T>(o: T, k: K, label: string, opts: [string, Value][], hint?: string): Choice => ({ label, hint, opts, get: () => o[k] as Value, set: (v) => void ((o as Record<K, Value>)[k] = v) });
   let note = '';
@@ -65,26 +66,29 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
     {
       name: 'Retour de force',
       rows: [
-        ff('strength', 'Force', 150),
-        ff('detail', 'Détails de la route', 300, 10),
+        ff('strength', 'Gain global', 150),
+        ff('sensitivity', 'Sensibilité', 100, 5, 'Relève les petites forces'),
+        ff('detail', 'Détails de la route', 300, 10, '100 % : tels que simulés'),
         ff('smoothing', 'Lissage'),
-        ff('damping', 'Amortissement'),
         ff('parkingCut', "Allègement à l'arrêt"),
         ff('maxForce', 'Force maximale', 100, 5, 'Limite de sécurité', 10),
+        ff('guard', 'Protection des chocs', 100, 5, 'Plus haut : plus doux'),
+        pick(s.ffb, 'autoGain', 'Anti-saturation', YES, 'Baisse le gain si ça sature'),
         ff('minForce', 'Compensation du jeu', 10, 1),
         pick(s, 'ffbInvert', 'Inverser le sens', YES),
       ],
       reset() {
-        Object.assign(s.ffb, DEFAULT_TUNING);
+        const { damping, friction, grain } = s.ffb;
+        Object.assign(s.ffb, DEFAULT_TUNING, { damping, friction, grain });
         s.ffbInvert = false;
       },
       curve: () => ({
         text: note || (!WheelFfb.supported ? 'Le retour de force demande Chrome ou Edge sur ordinateur.' : game.ffb.connected ? `Connecté : ${game.ffb.name}. Dans G HUB, coupe le ressort de centrage.` : 'Non connecté. Le volant marche sans, mais il est bien meilleur avec.'),
-        f: (x) => Math.min(s.ffb.maxForce, softClip(((x * 12) / FULL_NM) * s.ffb.strength)),
+        f: (x) => Math.min(s.ffb.maxForce, softClip(sensitive((x * 12) / FULL_NM, s.ffb.sensitivity) * s.ffb.strength)),
         x0: '0 N·m',
         x1: '12 N·m au volant de la voiture',
         // Au-delà, la force est comprimée au lieu d'être coupée net.
-        hot: () => Math.min(1, (0.7 * FULL_NM) / 12 / Math.max(0.01, s.ffb.strength)),
+        hot: () => kneeAt(s.ffb.strength, s.ffb.sensitivity),
       }),
       acts: () => [
         {
@@ -104,6 +108,30 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
           },
         },
       ],
+    },
+    {
+      name: 'Effets ajoutés',
+      rows: [
+        ff('damping', 'Amortissement', 100, 5, 'Freine le volant, évite les oscillations'),
+        ff('friction', 'Friction', 100, 5, 'Résistance constante'),
+        pct('Force de centrage', () => s.assists.autoCenter, (v) => (s.assists.autoCenter = v), 100, 5, '0 % : seuls les pneus le ramènent'),
+        ff('grain', 'Grain des surfaces', 100, 5, '0 % : seules les vraies bosses'),
+        pick(s, 'showForces', 'Voir les forces en conduite', YES, "D'où vient ce que tu sens"),
+      ],
+      reset() {
+        const { damping, friction, grain } = DEFAULT_TUNING;
+        Object.assign(s.ffb, { damping, friction, grain });
+        s.assists.autoCenter = DEFAULT_ASSISTS.autoCenter;
+        s.showForces = false;
+      },
+      curve: () => ({
+        text: 'Ces effets ne viennent pas de la voiture : ils s’ajoutent au couple physique. À 0 %, ils ne font rien.',
+        // Freinage ajouté selon la vitesse du volant, à 100 km/h.
+        f: (x) => Math.min(1, -(dampingTorque(x * 10, 28, s.ffb.damping) + frictionTorque(x * 10, s.ffb.friction)) / 22),
+        x0: 'Volant immobile',
+        x1: 'Résistance, volant tourné vite',
+        hot: () => (game.controls.usingWheel ? Math.abs(game.controls.wheelVel) / 573 : 0),
+      }),
     },
     {
       name: 'Aides et boîte',
@@ -347,6 +375,13 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
       }
     },
   };
+}
+
+/** Couple (part de 12 N·m) où la compression commence. */
+function kneeAt(gain: number, k: number): number {
+  let x = 0;
+  while (x < 1 && sensitive((x * 12) / FULL_NM, k) * gain < 0.7) x += 0.005;
+  return x;
 }
 
 /** Courbe de y = f(x), de 0 à `end`, dans un cadre de 400 × 280. */

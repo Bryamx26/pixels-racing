@@ -11,6 +11,8 @@ import { TouchControls } from './input/touch';
 import { RPM } from './physics/math';
 import { carDef, type CarId } from './cars';
 import { SURFACES } from './physics/ground';
+import { surfaceFfb } from './physics/surfaceFfb';
+import type { Road } from './input/ffbEffects';
 import { NO_INPUT, Vehicle, type DriverInput, type VehicleState } from './physics/vehicle';
 import { CarView } from './render/carView';
 import { LightShots } from './render/lightShots';
@@ -21,6 +23,7 @@ import { Circuit, CIRCUITS, VAL_DORAGE, type CircuitId } from './track/circuit';
 import { CoDriver } from './ui/paceNotes';
 import { $ } from './ui/dom';
 import type { Game, Screen } from './ui/game';
+import { ForcePanel } from './ui/forcePanel';
 import { Hud } from './ui/hud';
 import { Nav, type ScreenId } from './ui/nav';
 import { circuitsScreen } from './ui/screens/circuits';
@@ -61,6 +64,7 @@ ffb.range = CAR.steering.lockDeg;
 void ffb.resume();
 const sound = new Sound();
 const hud = new Hud(circuit, CAR.engine.redline, CAR.gearbox.gears.length);
+const forces = new ForcePanel();
 const nav = new Nav();
 const shots = new LightShots(scene, car, view, circuit);
 
@@ -89,6 +93,7 @@ function apply(): void {
   controls.sensitivity = settings.sensitivity;
   ffb.signal.tuning = settings.ffb;
   ffb.invert = settings.ffbInvert;
+  forces.show(settings.showForces);
   scene.options.cockpitFov = settings.fov;
   sound.setVolume(settings.volume / 100);
   if (def.paintable) view.sedan.materials.paint.color.set(settings.paint);
@@ -396,6 +401,18 @@ addEventListener('resize', () => (stale = true));
 // Simulation et affichage sont séparés. `tick` lit le volant, avance la physique (pas fixes de
 // 1 ms) et envoie la force ; un minuteur l'appelle toutes les 4 ms (250 Hz), et chaque image
 // aussi, juste avant de dessiner. Une image lente ne change donc ni la physique ni la force.
+/** Ce que les effets artificiels du volant utilisent : centrage demandé, surface sous l'avant. */
+const road: Road = { center: 0, surface: null };
+function feelRoad(): Road {
+  road.center = car.centerTorque;
+  road.surface = null;
+  for (const w of car.wheels) {
+    if (!w.front || !w.contact) continue;
+    const s = surfaceFfb(w.surface);
+    if (!road.surface || s.texture > road.surface.texture) road.surface = s;
+  }
+  return road;
+}
 let simTime = performance.now();
 let lastFrame = simTime;
 let nearSample = -1;
@@ -440,7 +457,7 @@ function tick(): void {
     for (const i of car.impacts) impactPeak = Math.max(impactPeak, i.power);
     hud.impacts(car.impacts, car);
   }
-  if (controls.usingWheel) ffb.update(car.steerTorque, (controls.wheelVel * Math.PI) / 180, car.speed, dt);
+  if (controls.usingWheel) ffb.update(car.steerTorque, (controls.wheelVel * Math.PI) / 180, car.speed, dt, feelRoad());
   // Volant débranché ou désactivé en pleine conduite : jamais de force oubliée.
   else if (ffb.driving) ffb.stop();
   rate.ticks++;
@@ -496,6 +513,7 @@ function driveFrame(dt: number): void {
   options.repairKey = keyLabel(settings.bindings.keys.repair[0]);
   const t0 = performance.now();
   hud.update(dt, car, lap, shown, options);
+  forces.update(dt, car, ffb, controls.usingWheel, rate.hz);
   cost.hud += (performance.now() - t0 - cost.hud) * 0.02;
   $('tStart').hidden = e.running;
   view.update(dt, { headlights });

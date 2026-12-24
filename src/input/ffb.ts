@@ -5,8 +5,10 @@
  * jusqu'à 250 fois par seconde, la rotation (butée) et les LED du compte-tours du G29.
  *
  * Le ressort de rappel interne du volant est coupé et maintenu coupé, en conduite comme dans
- * les menus : la seule force vient du couple de direction simulé (voir ffbSignal.ts).
+ * les menus : la force vient du couple de direction simulé, plus les effets que le joueur a
+ * demandés (voir ffbSignal.ts et ffbEffects.ts).
  */
+import type { Road } from './ffbEffects';
 import { FfbSignal } from './ffbSignal';
 
 /** Sous-ensemble de WebHID utilisé ici (absent des types DOM de TypeScript). */
@@ -194,11 +196,12 @@ export class WheelFfb {
    * Un tic de la boucle de force, en conduite.
    * @param torque couple au volant simulé (N·m, + = droite)
    * @param wheelVel vitesse du volant physique (rad/s, + = droite)
+   * @param road centrage demandé et surface, pour les effets artificiels
    */
-  update(torque: number, wheelVel: number, speed: number, dt: number): void {
+  update(torque: number, wheelVel: number, speed: number, dt: number, road?: Road): void {
     if (this.detecting) return;
     this.active = true;
-    this.force = this.signal.update(torque, wheelVel, speed, dt);
+    this.force = this.signal.update(torque, wheelVel, speed, dt, road);
     if (!this.connected) return;
     this.keepAlive -= dt;
     if (this.keepAlive <= 0) {
