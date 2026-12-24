@@ -20,6 +20,9 @@ import { KERB_WIDTH, ROAD_WIDTH } from '../shared/constants';
 import { Connection } from './net/connection';
 import { fetchRecords, submitRecord } from './net/records';
 import { Renderer } from './render/renderer';
+import { Renderer3D } from './render3d/renderer3d';
+import { thumbAtlas3dUrl } from './render3d/carModel';
+import { thumbAtlasUrl } from './render/isoCar';
 import { LocalRoam, OnlineRoam } from './game/roamView';
 import { RoamMode } from './roam/roamMode';
 import { Hud } from './ui/hud';
@@ -57,6 +60,8 @@ const prefs = {
   fx: store.get('fx', '1') === '1',
   touchWheel: store.get('touchwheel', '1') === '1',
   touchLock: Number(store.get('touchlock', '135')) || 135,
+  /** Vue des courses : 3D (caméra derrière la voiture) ou isométrique. */
+  view3d: store.get('view', '3d') === '3d',
 };
 
 // ---------- Circuit perso (éditeur) ----------
@@ -79,7 +84,37 @@ const canvas = document.getElementById('game') as HTMLCanvasElement;
 const touchEl = document.getElementById('touch')!;
 const hudEl = document.getElementById('hud')!;
 const toastEl = document.getElementById('toast')!;
-const renderer = new Renderer(canvas);
+const renderer2d = new Renderer(canvas);
+const renderer3d = Renderer3D.supported() ? new Renderer3D(document.getElementById('app')!, hudEl) : null;
+let renderer: Renderer | Renderer3D = prefs.view3d && renderer3d ? renderer3d : renderer2d;
+
+/** Change de vue (3D ou isométrique) en gardant la course en cours. */
+function setView3d(on: boolean): void {
+  prefs.view3d = on;
+  store.set('view', on ? '3d' : 'iso');
+  const next = on && renderer3d ? renderer3d : renderer2d;
+  useThumbs();
+  if (next === renderer) return;
+  renderer = next;
+  const view = race ?? demo;
+  renderer.ghost = null;
+  if (view) renderer.setTrack(view.track);
+  renderer.resize();
+}
+
+function useThumbs(): void {
+  const hd = prefs.view3d && !!renderer3d;
+  ui.thumbs.hd = hd;
+  ui.thumbs.url = hd ? () => thumbAtlas3dUrl() || thumbAtlasUrl() : thumbAtlasUrl;
+}
+useThumbs();
+
+/** Un seul canevas visible : la 3D pour les courses, le canevas 2D pour le monde ouvert. */
+function syncCanvases(): void {
+  const show3d = renderer === renderer3d && !roam && !editor;
+  if (renderer3d) renderer3d.visible = show3d;
+  canvas.style.visibility = show3d ? 'hidden' : '';
+}
 const controls = new Controls(touchEl);
 controls.autoGas = prefs.autoGas;
 controls.setTouchWheel(prefs.touchWheel, prefs.touchLock);
@@ -166,6 +201,11 @@ function showHome(): void {
       sound.unlock();
       showRoam();
     },
+    rally: () => {
+      readName();
+      sound.unlock();
+      showRally();
+    },
     trial: () => {
       readName();
       sound.unlock();
@@ -245,11 +285,36 @@ function showSolo(mode: ui.SoloMode): void {
   });
 }
 
+/** Rallye : choix de la spéciale (une seule manche chronométrée, fantôme, classement). */
+let rallyStage = '';
+function showRally(): void {
+  if (!ui.RALLY_STAGES.some((t) => t.id === rallyStage)) rallyStage = ui.stageOfTheDay().id;
+  const bests: Record<string, string> = {};
+  for (const t of ui.RALLY_STAGES) {
+    const b = Ghost.bestTicks(t.id);
+    if (b) bests[t.id] = formatTime(b);
+  }
+  ui.show(ui.rallyScreen(prefs.carId, rallyStage, bests), {
+    car: pickCar,
+    stage: (el) => {
+      rallyStage = el.dataset.id!;
+      showRally();
+    },
+    back: showHome,
+    records: () => showRecords(rallyStage),
+    go: () => {
+      goFullscreen();
+      startSolo({ trackId: rallyStage, laps: 1, bots: 0, items: false, trial: true });
+    },
+  });
+}
+
 // ---------- Réglages et volant ----------
 let settingsTimer = 0;
 function showSettings(): void {
   const w = controls.wheel;
-  ui.show(ui.settingsScreen({ wheel: w.enabled, rotation: w.rotation, device: w.device, vibrate: prefs.vibrate, fx: prefs.fx, autoGas: prefs.autoGas, touchWheel: prefs.touchWheel, touchLock: prefs.touchLock }), {
+  ui.show(ui.settingsScreen({ wheel: w.enabled, rotation: w.rotation, device: w.device, vibrate: prefs.vibrate, fx: prefs.fx, autoGas: prefs.autoGas, touchWheel: prefs.touchWheel, touchLock: prefs.touchLock, view3d: prefs.view3d, has3d: !!renderer3d }), {
+    view3d: (el) => setView3d((el as HTMLInputElement).checked),
     wheel: (el) => {
       w.enabled = (el as HTMLInputElement).checked;
       saveWheel();
@@ -664,6 +729,13 @@ function closePause(): void {
 }
 
 hud.onMenu = () => (pauseOpen ? closePause() : openPause());
+// V : bascule entre la vue 3D et la vue isométrique pendant une course.
+addEventListener('keydown', (e) => {
+  if (e.code !== 'KeyV' || e.repeat || roam || editor || !renderer3d) return;
+  if ((e.target as HTMLElement | null)?.tagName === 'INPUT') return;
+  setView3d(renderer !== renderer3d);
+  toast(renderer === renderer3d ? 'Vue 3D' : 'Vue isométrique', true);
+});
 controls.onEscape = () => {
   if (race) hud.onMenu();
 };
@@ -713,6 +785,7 @@ function frame(now: number): void {
   const dt = Math.min(0.1, (now - last) / 1000);
   last = now;
   padUi.poll(now);
+  syncCanvases();
   if (roam) {
     roam.frame(now, dt);
     requestAnimationFrame(frame);

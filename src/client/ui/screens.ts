@@ -5,7 +5,7 @@ import { carClass } from '../../shared/cars/stats';
 import { formatTime, standings, type RaceState } from '../../shared/race/race';
 import type { TrackDef } from '../../shared/track/tracks';
 import type { LapRecord } from '../../shared/net/protocol';
-import { TRACKS } from '../../shared/track/tracks';
+import { SURFACE_NAMES, TRACKS } from '../../shared/track/tracks';
 import type { RoomInfo } from '../../shared/net/protocol';
 import { thumbAtlasUrl } from '../render/isoCar';
 import { currentPadKind, padHelp, padName } from '../input/gamepad';
@@ -30,8 +30,11 @@ export function clear(): void {
   root.innerHTML = '';
 }
 
+/** Source des vignettes de voitures : pixel art (vue isométrique) ou modèles 3D. */
+export const thumbs = { url: thumbAtlasUrl, hd: false };
+
 export function carThumb(carId: number, scale?: number): string {
-  return `<div class="car-thumb" style="--atlas:url(${thumbAtlasUrl()});--cx:${carId % 4};--cy:${Math.floor(carId / 4)}${scale ? `;--s:${scale}` : ''}"></div>`;
+  return `<div class="car-thumb${thumbs.hd ? ' hd' : ''}" style="--atlas:url(${thumbs.url()});--cx:${carId % 4};--cy:${Math.floor(carId / 4)}${scale ? `;--s:${scale}` : ''}"></div>`;
 }
 
 /** Grille de choix des 16 voitures. `taken` : voitures déjà prises par d'autres joueurs. */
@@ -78,7 +81,7 @@ export function keysHelp(): string {
     ? `Manette ${padName(kind)} : ${padHelp(kind)}.`
     : `Manette Xbox : ${padHelp('xbox')}. PlayStation : ${padHelp('ps')}.`;
   return `<div class="keys">
-  PC : <b>↑</b>/<b>Z</b> gaz · <b>↓</b>/<b>S</b> frein · <b>←→</b>/<b>Q D</b> diriger · <b>ESPACE</b> turbo · <b>E</b> objet · <b>ÉCHAP</b> menu.<br>
+  PC : <b>↑</b>/<b>Z</b> gaz · <b>↓</b>/<b>S</b> frein · <b>←→</b>/<b>Q D</b> diriger · <b>ESPACE</b> turbo · <b>E</b> objet · <b>V</b> vue 3D / iso · <b>ÉCHAP</b> menu.<br>
   ${pad}<br>
   Freiner à pleine vitesse fait déraper ; déraper et rouler dans l'aspiration remplit le turbo. Voiture abîmée ? Arrête-toi sur la bande jaune des STANDS.<br>
   Mobile : volant ou ◀ ▶ à gauche ; GAZ, FREIN, TURBO et OBJET à droite. Tiens le téléphone à l'horizontale.
@@ -88,9 +91,10 @@ export function keysHelp(): string {
 export function homeScreen(name: string, joinCode: string, autoGas: boolean, muted: boolean): string {
   return `<div class="screen">
     <div class="title">PIXELS RACING</div>
-    <p class="subtitle">Course pixel art en ligne · PC et mobile</p>
+    <p class="subtitle">Course et rallye en 3D, en ligne · PC et mobile</p>
     <label class="field">Ton pseudo<input data-a="name" id="name" maxlength="12" value="${esc(name)}" placeholder="Pilote" autocomplete="off"></label>
     <div class="row">
+      <button class="rally-btn" data-a="rally">RALLYE · ${esc(stageOfTheDay().name.toUpperCase())}</button>
       <button class="roam-btn" data-a="roam">MONDE OUVERT</button>
     </div>
     <div class="row">
@@ -140,6 +144,9 @@ export interface SettingsView {
   autoGas: boolean;
   touchWheel: boolean;
   touchLock: number;
+  /** Vue 3D disponible (WebGL) et choisie. */
+  view3d: boolean;
+  has3d: boolean;
 }
 
 /** Réglages : volant (rotation, calibrage), vibrations, effets de vitesse. */
@@ -164,6 +171,7 @@ export function settingsScreen(v: SettingsView): string {
     </div>
     <p class="hint">Pose le pouce sur le volant et tourne-le. Lâché, il revient tout seul au centre. Moins de degrés = direction plus vive.</p>
     <h3>SENSATIONS</h3>
+    ${v.has3d ? `<label class="check"><input type="checkbox" data-a="view3d" ${v.view3d ? 'checked' : ''}> Vue 3D derrière la voiture (sinon vue isométrique) · touche V en course</label>` : ''}
     <label class="check"><input type="checkbox" data-a="vibrate" ${v.vibrate ? 'checked' : ''}> Vibrations (manette, téléphone)</label>
     <label class="check"><input type="checkbox" data-a="fx" ${v.fx ? 'checked' : ''}> Effets de vitesse (traits, halo du turbo)</label>
     <label class="check"><input type="checkbox" data-a="autogas" ${v.autoGas ? 'checked' : ''}> Accélération automatique</label>
@@ -172,6 +180,53 @@ export function settingsScreen(v: SettingsView): string {
 }
 
 export type SoloMode = 'race' | 'trial' | 'drift';
+
+/** Spéciales de rallye : circuits avec un revêtement de rallye ou un décor de pleine nature. */
+export const RALLY_STAGES = TRACKS.filter((t) => t.theme === 'forest' || t.theme === 'snow' || t.theme === 'coast');
+
+/** Spéciale du jour : la même pour tout le monde, change chaque jour. */
+export function stageOfTheDay(date = new Date()): TrackDef {
+  const day = Math.floor(Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000);
+  return RALLY_STAGES[day % RALLY_STAGES.length];
+}
+
+/** Tracé du circuit en SVG (vignette des spéciales). */
+export function trackSvg(def: TrackDef): string {
+  const pts = def.points;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  const x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(...xs) - x0 || 1, h = Math.max(...ys) - y0 || 1;
+  const k = 90 / Math.max(w, h);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${((p[0] - x0) * k + 5).toFixed(1)} ${((p[1] - y0) * k + 5).toFixed(1)}`).join('') + 'Z';
+  const [sx, sy] = [(pts[0][0] - x0) * k + 5, (pts[0][1] - y0) * k + 5];
+  return `<svg viewBox="0 0 100 100" class="stage-map"><path d="${d}" /><circle cx="${sx.toFixed(1)}" cy="${sy.toFixed(1)}" r="5" /></svg>`;
+}
+
+/** Rallye : une spéciale chronométrée, seul contre la montre et son fantôme, classement en ligne. */
+export function rallyScreen(carId: number, stageId: string, bests: Record<string, string>): string {
+  const today = stageOfTheDay();
+  const cards = RALLY_STAGES.map((t) => {
+    const surf = t.surface ?? 'asphalte';
+    return `<button class="stage ${t.id === stageId ? 'sel' : ''} ${surf}" data-a="stage" data-id="${t.id}">
+      ${trackSvg(t)}
+      <span class="stage-txt"><b>${esc(t.name)}</b><small class="surf">${SURFACE_NAMES[surf]}</small>
+      ${t.id === today.id ? '<small class="today">SPÉCIALE DU JOUR</small>' : ''}
+      <small>Record : ${bests[t.id] ?? '--'}</small></span>
+    </button>`;
+  }).join('');
+  return `<div class="screen wide">
+    <div class="title small">RALLYE</div>
+    <p class="hint">Une spéciale, un seul passage chronométré, seul en piste contre ton fantôme. Terre et neige glissent : freine plus tôt et laisse l'arrière décrocher.
+    Ton temps part dans le classement en ligne.</p>
+    <div class="stages">${cards}</div>
+    <h3>TA VOITURE</h3>
+    ${carPicker(carId)}
+    <div class="row">
+      <button class="secondary" data-a="back">RETOUR</button>
+      <button class="secondary" data-a="records">CLASSEMENT</button>
+      <button data-a="go">CORRER !</button>
+    </div>
+  </div>`;
+}
 
 export function soloScreen(
   carId: number,

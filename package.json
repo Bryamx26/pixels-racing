@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Jeu de course en pixel art vue du dessus, multijoueur en ligne, jouable sur PC et mobile.",
+  "description": "Jeu de course et de rallye en 3D, multijoueur en ligne, jouable sur PC et mobile.",
   "scripts": {
     "start": "npm run build && npm run serve",
     "build": "vite build",
@@ -13,11 +13,13 @@
     "test": "tsx tests/run.ts"
   },
   "dependencies": {
+    "three": "^0.180.0",
     "tsx": "^4.19.0",
     "ws": "^8.18.0"
   },
   "devDependencies": {
     "@types/node": "^22.0.0",
+    "@types/three": "^0.180.0",
     "@types/ws": "^8.5.12",
     "concurrently": "^9.0.0",
     "typescript": "^5.6.0",
