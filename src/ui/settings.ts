@@ -15,6 +15,8 @@ export interface Settings {
   ffb: FfbTuning;
   touch: TouchConfig;
   ffbInvert: boolean;
+  /** Affiche en conduite les forces au volant, par origine. */
+  showForces: boolean;
   /** Sens du moteur déjà vérifié sur ce volant. */
   ffbChecked: boolean;
   fov: number;
@@ -57,6 +59,7 @@ export function defaultSettings(): Settings {
     ffb: { ...DEFAULT_TUNING },
     touch: { ...TOUCH_DEFAULT },
     ffbInvert: false,
+    showForces: false,
     ffbChecked: false,
     fov: 58,
     resolution: 100,

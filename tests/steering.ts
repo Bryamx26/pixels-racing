@@ -6,9 +6,13 @@
  * d'une liaison USB. Lâcher les mains veut donc dire ici la même chose que sur le vrai volant.
  */
 import { shape, tiltSteer, unshape } from '../src/input/touch';
-import { FfbSignal, softClip } from '../src/input/ffbSignal';
-import { flatGround, Surface } from '../src/physics/ground';
+import { FfbEffects } from '../src/input/ffbEffects';
+import { FfbSignal, sensitive, softClip, type FfbTuning } from '../src/input/ffbSignal';
+import { flatGround, Surface, type Wall } from '../src/physics/ground';
+import { RAFALE } from '../src/physics/rafale';
 import { circuitRelief } from '../src/physics/relief';
+import { FORCE_KEYS } from '../src/physics/steeringForces';
+import { surfaceFfb } from '../src/physics/surfaceFfb';
 import { TEMPETE } from '../src/physics/tempete';
 import { NO_INPUT, Vehicle, type DriverInput } from '../src/physics/vehicle';
 
@@ -17,7 +21,6 @@ export function check(name: string, ok: boolean, info: string): void {
   console.log(`${ok ? '✓' : '✗'} ${name} — ${info}`);
   if (!ok) failed++;
 }
-const HALF = 7.854; // 450° en radians
 const DEG = 180 / Math.PI;
 
 class Rig {
@@ -29,10 +32,13 @@ class Rig {
   queue: number[] = [0, 0, 0]; // 3 × 4 ms de retard
   log: { t: number; deg: number; f: number; nm: number; yaw: number }[] = [];
   t = 0;
-  constructor(surface = Surface.Asphalt) {
-    this.car = new Vehicle(TEMPETE, flatGround(3000, surface));
+  /** Demi-course du volant de cette voiture (rad). */
+  readonly half: number;
+  constructor(readonly surface = Surface.Asphalt, spec = TEMPETE, tuning: Partial<FfbTuning> = {}, walls: Wall[] = []) {
+    this.half = (spec.steering.lockDeg / 360) * Math.PI;
+    Object.assign(this.sig.tuning, tuning);
+    this.car = new Vehicle(spec, flatGround(3000, surface, walls));
     this.car.reset(-1200, 0, 0);
-    this.sig.tuning.parkingCut = 0.5;
   }
   /** `hold` : angle tenu par le pilote (degrés), ou null = mains lâchées. */
   run(s: number, hold: number | null | ((t: number) => number), inp: Partial<DriverInput> = {}, target?: number): this {
@@ -58,8 +64,8 @@ class Rig {
         th = Math.max(0, Math.min(1, e * 0.4));
         br = 0;
       }
-      this.car.update(dt, { ...NO_INPUT, ...inp, throttle: th, brake: br, steer: this.angle / HALF });
-      this.queue.push(this.sig.update(this.car.steerTorque, this.vel, this.car.speed, dt));
+      this.car.update(dt, { ...NO_INPUT, ...inp, throttle: th, brake: br, steer: this.angle / this.half });
+      this.queue.push(this.sig.update(this.car.steerTorque, this.vel, this.car.speed, dt, { center: this.car.centerTorque, surface: surfaceFfb(this.surface) }));
       this.motor = this.queue.shift()!;
       this.t += dt;
       this.log.push({ t: this.t, deg: this.angle * DEG, f: this.motor, nm: this.car.steerTorque, yaw: this.car.angVel.y });
@@ -203,6 +209,113 @@ let hiNm = 0;
   }
   check('Sécurité du couple', max <= 0.9001 && jump <= 0.0721 && s.update(NaN, 0, 0, 0.004) === 0, `maxi ${f2(max)}, variation maxi ${f2(jump)} par 4 ms, NaN → 0`);
   check('Compression progressive', softClip(1.2) > softClip(1) && softClip(3) < 1 && hiNm < 7, `1,0 → ${f2(softClip(1))}, 1,2 → ${f2(softClip(1.2))}, 3 → ${f2(softClip(3))}`);
+}
+// Couple physique : la somme de ses origines, et rien d'autre.
+{
+  let worst = 0, off = 0;
+  const r = new Rig(), c = new Rig();
+  r.car.ground.relief = c.car.ground.relief = circuitRelief;
+  c.car.assists = { ...c.car.assists, autoCenter: 1 };
+  for (const x of [r, c]) x.run(0.5, 120).to(60);
+  for (const [deg, inp] of [[0, { throttle: 1 }], [90, { throttle: 0.5 }], [220, {}], [45, { brake: 0.7 }], [-150, { handbrake: 1 }]] as const)
+    for (let i = 0; i < 50; i++) {
+      r.run(0.01, deg, inp);
+      c.run(0.01, deg, inp);
+      worst = Math.max(worst, Math.abs(r.car.steerTorque - FORCE_KEYS.reduce((a, k) => a + r.car.steerForces[k], 0)));
+      off = Math.max(off, Math.abs(r.car.steerTorque - c.car.steerTorque));
+    }
+  check('Couple physique = somme de ses origines', worst < 1e-9, `écart maxi ${worst.toExponential(1)} N·m`);
+  check('Centrage artificiel hors du couple physique', off === 0 && r.car.centerTorque === 0 && Math.abs(c.car.centerTorque) > 1, `couple physique identique avec et sans ; centrage 0 d'origine, ${f1(c.car.centerTorque)} N·m à 100 %`);
+}
+// Sous-virage : c'est l'auto-alignement du pneu qui s'effondre en premier.
+{
+  const at = (deg: number) => {
+    const r = new Rig().to(80).run(0.8, deg, {}, 80);
+    return { ...r.car.steerForces };
+  };
+  const a = at(50), b = at(260);
+  check("Origine de l'allègement en sous-virage", Math.abs(b.align) < Math.abs(a.align) * 0.4, `auto-alignement ${f2(a.align)} → ${f2(b.align)} N·m, chasse ${f2(a.trail)} → ${f2(b.trail)} N·m`);
+}
+// Adhérence : moins de grip, moins de résistance.
+{
+  const on = (sf: Surface) => Math.abs(new Rig(sf).to(60).run(1.5, 110, {}, 60).mean(0.5));
+  const dry = on(Surface.Asphalt), dirt = on(Surface.Dirt), grass = on(Surface.Grass);
+  check("La résistance suit l'adhérence", dry > dirt * 1.1 && dirt > grass, `${f1(dry)} N·m sur asphalte, ${f1(dirt)} sur terre, ${f1(grass)} sur herbe`);
+}
+// Chocs : le mur pousse la roue, la roue tourne le volant.
+{
+  // Mur à une face le long de la voiture (à droite), abordé de biais.
+  const wall: Wall[] = [{ ax: 1400, az: 3, bx: -1400, bz: 3, y0: 0, y1: 1 }];
+  const hit = (yaw: number) => {
+    const r = new Rig(Surface.Asphalt, TEMPETE, {}, wall);
+    r.car.reset(-1200, 0, yaw);
+    let peak = 0, sent = 0;
+    for (let i = 0; i < 400; i++) {
+      r.run(0.01, 0, { throttle: 0.6 });
+      if (Math.abs(r.car.steerForces.impact) > Math.abs(peak)) peak = r.car.steerForces.impact;
+      sent = Math.max(sent, Math.abs(r.motor));
+    }
+    return { peak, sent, touched: r.car.deformDirty };
+  };
+  const side = hit(-0.25), clear = hit(0);
+  check('Choc contre un mur transmis par la roue', Math.abs(side.peak) > 2 && clear.peak === 0 && side.sent <= 0.9, `coup de ${f1(side.peak)} N·m au volant, moteur ${f2(side.sent)} ; sans contact 0`);
+}
+// Effets artificiels : à zéro ils ne poussent rien ; réglés, ils restent stables.
+{
+  const e = new FfbEffects(), none = { damping: 0, friction: 0, grain: 0 }, road = { center: 0, surface: surfaceFfb(Surface.Gravel) };
+  let any = 0, grain = 0, still = 0, slow = 0;
+  for (let i = 0; i < 500; i++) {
+    any = Math.max(any, Math.abs(e.update(5, 20, 0.004, none, road)));
+    grain = Math.max(grain, Math.abs(e.update(0, 10, 0.004, { ...none, grain: 1 }, road)));
+    still = Math.max(still, Math.abs(e.update(0, 0, 0.004, { ...none, grain: 1 }, road)));
+    slow = e.update(3, 0, 0.004, { ...none, friction: 1 }, road);
+  }
+  check('Effets ajoutés nuls à 0 %', any === 0 && still === 0 && grain > 0.1 && grain < 0.8 && slow < -1, `0 N·m ; grain ${f2(grain)} N·m en roulant, 0 à l'arrêt ; friction ${f2(slow)} N·m`);
+  const calm = (t: Partial<FfbTuning>, auto: number, kmh: number, spec = TEMPETE) => {
+    const r = new Rig(Surface.Asphalt, spec, t);
+    r.car.assists = { ...r.car.assists, autoCenter: auto };
+    r.to(kmh).run(1, 25, {}, kmh).run(5, null, {}, kmh);
+    return Math.max(...r.last(1).map((x) => Math.abs(x.deg)));
+  };
+  const max: Partial<FfbTuning> = { strength: 1.5, detail: 3, damping: 1, friction: 1, grain: 1 };
+  const a = calm(max, 1, 60), b = calm(max, 1, 160), c = calm({ damping: 1 }, 0, 160), d = calm({ friction: 1 }, 0, 160);
+  check('Aucune oscillation, réglages poussés', Math.max(a, b, c, d) < 8, `volant à ±${f1(a)}° (60 km/h, tout à fond), ±${f1(b)}° (160), ±${f1(c)}° (amorti), ±${f1(d)}° (friction)`);
+  const ra = calm({}, 0, 60, RAFALE), rb = calm({}, 0, 130, RAFALE);
+  check('Rafale (540°) : stable mains lâchées', ra < 5 && rb < 8, `±${f1(ra)}° à 60 km/h, ±${f1(rb)}° à 130`);
+}
+// Réglages de la chaîne : sensibilité, protection, anti-saturation.
+{
+  check('Sensibilité', sensitive(0.3, 0) === 0.3 && sensitive(0.1, 1) > 0.17 && Math.abs(sensitive(1, 1) - 1) < 1e-9 && sensitive(-0.1, 1) < -0.17, `0,1 → ${f2(sensitive(0.1, 1))}, 1 → ${f2(sensitive(1, 1))}, linéaire à 0 %`);
+  const jump = (guard: number) => {
+    const s = new FfbSignal();
+    s.tuning.guard = guard;
+    for (let i = 0; i < 300; i++) s.update(0, 0, 30, 0.004);
+    let prev = 0, m = 0;
+    for (let i = 0; i < 50; i++) {
+      const y = s.update(60, 0, 30, 0.004);
+      m = Math.max(m, y - prev);
+      prev = y;
+    }
+    return m;
+  };
+  check('Protection contre les chocs', jump(1) <= 0.0241 && jump(0) > jump(1) * 2, `variation maxi par 4 ms : ${f2(jump(0))} sans, ${f2(jump(1))} à fond`);
+  const sat = (autoGain: boolean, nm: number, s: number) => {
+    const g = new FfbSignal();
+    Object.assign(g.tuning, { autoGain, strength: 1 });
+    for (let i = 0; i < s * 250; i++) g.update(nm, 0, 30, 0.004);
+    return g;
+  };
+  const on = sat(true, 11, 4), off = sat(false, 11, 4), shock = sat(true, 11, 0.06), normal = sat(true, 5, 4);
+  check('Anti-saturation', on.clipping < 0.2 && off.clipping > 0.9 && shock.auto > 0.98 && normal.auto === 1, `effort de 11 N·m tenu : saturé ${f2(off.clipping)} sans, ${f2(on.clipping)} avec (gain ${f2(on.auto)}) ; un choc ne change rien`);
+}
+// Coût : la chaîne de force ne doit rien peser dans une image.
+{
+  const s = new FfbSignal(), road = { center: 0.5, surface: surfaceFfb(Surface.Gravel) };
+  Object.assign(s.tuning, { friction: 0.5, grain: 0.5 });
+  const t0 = performance.now();
+  for (let i = 0; i < 100000; i++) s.update(Math.sin(i * 0.01) * 4, 1, 20, 0.004, road);
+  const us = (performance.now() - t0) / 100;
+  check('Coût du retour de force', us < 20, `${f2(us)} µs par mise à jour, ${f2((us * 250) / 1000)} ms par seconde`);
 }
 // Même résultat quelle que soit la fréquence d'affichage.
 {

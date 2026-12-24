@@ -51,5 +51,5 @@ export const RALLY_DATA = {
     thirdPerson: { x: -6, y: 2.2, z: 0 },
   },
   /** Phares (centre des projecteurs). */
-  headlight: { x: 1.9, y: 0.64, z: 0.6 },
+  headlight: { x: 1.95, y: 0.62, z: 0.6 },
 } as const;

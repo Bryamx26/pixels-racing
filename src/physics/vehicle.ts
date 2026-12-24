@@ -12,6 +12,7 @@ import { clamp, Quat, RPM, V3 } from './math';
 import { clutchEngagement, diffLock, Engine, type Drive } from './drivetrain';
 import { SURFACES, Surface, type Ground, type GroundHit, type SurfaceId, type SurfaceInfo } from './ground';
 import { bend, sedanCrashNodes, zoneDamage, type CrashNode } from './softbody';
+import { centeringTorque, clearForces, FORCE_KEYS, noForces } from './steeringForces';
 import type { CarSpec } from './tempete';
 import { Tyre, type TyreForces } from './tyre';
 
@@ -53,14 +54,17 @@ export interface Assists {
   drive: Drive;
   /** Assistance de direction (0..1) : 0,5 = celle de la voiture, plus = volant plus léger. */
   steerAssist: number;
-  /** Retour automatique du volant (0..1), en plus des pneus. À 0, aucun ressort n'est ajouté. */
+  /** Centrage artificiel du volant (0..1), en plus des pneus. À 0, aucun ressort n'est ajouté. */
   autoCenter: number;
 }
 
 export const DEFAULT_ASSISTS: Assists = { gearbox: 'auto', autoClutch: true, abs: true, tcs: false, drive: 'AWD', steerAssist: 0.5, autoCenter: 0 };
 
-/** Couple du retour automatique à fond (N·m par radian de volant, puis plafond). */
-const CENTER_K = 2.2, CENTER_MAX = 3.5;
+/**
+ * Choc sur une roue avant : part de la force de contact qui passe par la roue (le reste va à la
+ * caisse), et couple que la biellette transmet avant de plier (N·m au pivot).
+ */
+const WHEEL_SHARE = 0.35, TIE_ROD_MAX = 1500;
 
 /** Variables simples de la voiture, à garder pour reprendre une session. */
 const STATE = [
@@ -183,7 +187,13 @@ export class Vehicle {
    * à update() : pivots des roues → crémaillère → direction assistée → colonne.
    */
   steerTorque = 0;
-  /** Le même au dernier pas, et la part des frottements (toujours opposée au mouvement). */
+  /** Le détail de `steerTorque` par origine physique ; la somme des parts est `steerTorque`. */
+  readonly steerForces = noForces();
+  /** Le même détail au dernier pas de calcul (1 ms). */
+  private readonly now = noForces();
+  /** Couple des chocs autour des pivots avant (N·m, + = vers la gauche), à gauche et à droite. */
+  private readonly hitTorque = [0, 0];
+  /** Couple physique au dernier pas. */
   private handTorque = 0;
   private torqueSum = 0;
   time = 0;
@@ -267,6 +277,8 @@ export class Vehicle {
       w.omega = w.kappa = w.alpha = w.hubVel = w.twist = 0;
     }
     this.steerInput = this.steerVel = this.steerTorque = this.handTorque = 0;
+    clearForces(this.steerForces);
+    clearForces(this.now);
     this.gear = this.targetGear = 0;
     this.shiftTimer = 0;
     this.engine.omega = this.spec.engine.idleRpm / RPM;
@@ -358,6 +370,8 @@ export class Vehicle {
     if (n === 0) return;
     this.carry = Math.max(0, this.carry - n * PHYS_DT);
     this.torqueSum = 0;
+    const sum = this.steerForces;
+    clearForces(sum);
     const from = this.steerInput;
     const to = clamp(input.steer, -1, 1);
     const half = (this.spec.steering.lockDeg / 2) * (Math.PI / 180);
@@ -369,19 +383,30 @@ export class Vehicle {
       else this.turnColumn(PHYS_DT, input.hands === 'driver' ? to : null, half);
       this.step(PHYS_DT, input);
       this.torqueSum += this.handTorque;
+      for (const k of FORCE_KEYS) sum[k] += this.now[k];
     }
     this.steerTorque = this.torqueSum / n;
+    for (const k of FORCE_KEYS) sum[k] /= n;
     this.prevShiftUp = input.shiftUp;
     this.prevShiftDown = input.shiftDown;
   }
 
   /**
+   * Centrage ARTIFICIEL demandé dans les réglages (N·m, + = droite) ; 0 d'origine. Il n'entre
+   * jamais dans `steerTorque`, qui reste le couple physique.
+   */
+  get centerTorque(): number {
+    return centeringTorque(this.steerInput * (this.spec.steering.lockDeg / 2) * (Math.PI / 180), this.assists.autoCenter);
+  }
+
+  /**
    * Volant qui n'est pas tenu par un vrai volant : une masse en rotation, soumise au couple de
-   * la direction et, si `target` n'est pas null, aux mains du pilote. Aucun ressort de rappel.
+   * la direction et, si `target` n'est pas null, aux mains du pilote. Le seul ressort possible
+   * est le centrage artificiel demandé dans les réglages (0 d'origine).
    */
   private turnColumn(dt: number, target: number | null, half: number): void {
     const st = this.spec.steering;
-    let t = this.handTorque;
+    let t = this.handTorque + this.centerTorque;
     if (target !== null) t += clamp((target - this.steerInput) * half * 45 - this.steerVel * 2.2, -16, 16);
     let v = this.steerVel + (t / st.inertia) * dt;
     // Frottement sec : peut arrêter le volant, jamais le faire repartir.
@@ -604,7 +629,8 @@ export class Vehicle {
     }
 
     // --- Pneus : forces au sol --------------------------------------------------------------
-    let rack = 0;
+    const part = this.now;
+    clearForces(part);
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];
       const c = this.contacts[i];
@@ -670,8 +696,9 @@ export class Vehicle {
           const spinRate = (-this.steerVel / steerRatio) + this.angVel.dot(up);
           const maxTwist = 0.05;
           w.twist = clamp((w.twist + spinRate * dt) / (1 + (absVx * dt) / 0.12), -maxTwist, maxTwist);
-          mz -= (w.twist / maxTwist) * lim * 0.045;
-          rack += w.kingpinTorque = this.kingpin(w, F, c.n, mz);
+          const rubber = -(w.twist / maxTwist) * lim * 0.045;
+          this.kingpin(w, f, r, c.n, mz, rubber);
+          mz += rubber;
         }
         w.mz = mz;
       }
@@ -685,12 +712,6 @@ export class Vehicle {
       w.omega = om;
       w.angle += w.omega * dt;
     }
-    // Crémaillère → direction assistée → volant. L'amortissement est celui de la colonne.
-    const assist = (st.assistLow + (st.assistHigh - st.assistLow) * clamp(Math.abs(speedX) / 50, 0, 1)) * (0.5 + this.assists.steerAssist);
-    this.handTorque = -rack / steerRatio / assist - this.steerVel * st.damping;
-    // Retour automatique, seulement si le joueur l'a demandé : ce couple ne vient pas des pneus.
-    if (this.assists.autoCenter > 0) this.handTorque -= clamp(this.steerInput * steerRatio * st.maxAngle * CENTER_K, -CENTER_MAX, CENTER_MAX) * this.assists.autoCenter;
-
     // --- Aérodynamique ---------------------------------------------------------------------------
     const v2 = this.vel.dot(this.vel);
     if (v2 > 0.01) {
@@ -703,6 +724,20 @@ export class Vehicle {
 
     // --- Carrosserie : contacts et déformation -----------------------------------------------
     this.crash();
+
+    // --- Couple au volant -------------------------------------------------------------------------
+    // Pivots → crémaillère → direction assistée → colonne. Uniquement des forces de la simulation.
+    const assist = (st.assistLow + (st.assistHigh - st.assistLow) * clamp(Math.abs(speedX) / 50, 0, 1)) * (0.5 + this.assists.steerAssist);
+    part.impact = clamp(this.hitTorque[0], -TIE_ROD_MAX, TIE_ROD_MAX) + clamp(this.hitTorque[1], -TIE_ROD_MAX, TIE_ROD_MAX);
+    const toHand = -1 / steerRatio / assist;
+    part.align *= toHand;
+    part.trail *= toHand;
+    part.load *= toHand;
+    part.drive *= toHand;
+    part.twist *= toHand;
+    part.impact *= toHand;
+    part.column = -this.steerVel * st.damping;
+    this.handTorque = part.align + part.trail + part.load + part.drive + part.twist + part.impact + part.column;
 
     // --- Intégration du corps rigide ------------------------------------------------------------
     // À la verticale, seule la masse suspendue bouge : les roues ont leur propre mouvement.
@@ -726,17 +761,17 @@ export class Vehicle {
     this.rot.integrate(this.angVel, dt);
   }
 
-  private readonly kpF = new V3();
+  private readonly arm = new V3();
   /**
    * Couple d'une roue avant autour de son pivot (N·m, + = vers la gauche) : moment de TOUTES les
-   * forces du sol (latérale, freinage, charge verticale) appliquées au point de contact, qui est
-   * décalé du pivot par la chasse et le déport, plus le couple propre du pneu.
+   * forces du sol (latérale, longitudinale, charge verticale) appliquées au point de contact, qui
+   * est décalé du pivot par la chasse et le déport, plus les couples propres du pneu. Chaque
+   * origine est ajoutée à sa part de `now`.
+   * @param f axe de roulement, @param r axe latéral, @param n normale du sol (monde)
    */
-  private kingpin(w: WheelState, tyreF: V3, n: V3, mz: number): number {
+  private kingpin(w: WheelState, f: V3, r: V3, n: V3, align: number, rubber: number): void {
     const st = this.spec.steering;
     const side = w.left ? -1 : 1;
-    const F = this.kpF.copy(tyreF).addScaled(n, w.load);
-    this.rot.unrotate(F, F);
     // Pivot incliné vers l'arrière (chasse) et vers l'intérieur, normalisé.
     let ax = -Math.sin(st.caster), ay = 1, az = -side * Math.sin(st.kingpin);
     const l = Math.hypot(ax, ay, az);
@@ -750,7 +785,37 @@ export class Vehicle {
     const x = x0 * co + ay * z0 * si + ax * d;
     const y = (az * x0 - ax * z0) * si + ay * d;
     const z = z0 * co - ay * x0 * si + az * d;
-    return ax * (y * F.z - z * F.y) + ay * (z * F.x - x * F.z) + az * (x * F.y - y * F.x) + mz * ay;
+    // Bras de levier (axe × point) : le moment d'une force est son produit scalaire avec lui.
+    const arm = this.rot.rotate(this.arm.set(ay * z - az * y, az * x - ax * z, ax * y - ay * x), this.arm);
+    const drive = arm.dot(f) * w.fx, trail = arm.dot(r) * w.fy, load = arm.dot(n) * w.load;
+    const part = this.now;
+    part.drive += drive;
+    part.trail += trail;
+    part.load += load;
+    part.align += align * ay;
+    part.twist += rubber * ay;
+    w.kingpinTorque = drive + trail + load + (align + rubber) * ay;
+  }
+
+  /**
+   * Choc près d'une roue avant : le pneu et la jante prennent une part de la force, qui fait
+   * tourner la roue autour de son pivot et remonte par la biellette. La force sur la voiture ne
+   * change pas : on suit seulement le chemin qu'elle prend.
+   * @param f force de contact (monde), appliquée au point (lx, ly, lz) du modèle
+   */
+  private hitWheel(f: V3, lx: number, ly: number, lz: number): void {
+    const R = this.spec.tyre.radius;
+    for (let i = 0; i < 2; i++) {
+      const w = this.wheels[i];
+      const x = lx - w.hx, z = lz - w.hz;
+      // Hors de portée de la roue (devant, derrière, au-dessus du pneu ou à l'intérieur).
+      const near = 1 - (Math.abs(x) - R) / 0.45;
+      if (near <= 0 || ly > 2.6 * R || (w.left ? z > 0.25 : z < -0.25)) continue;
+      const F = this.rot.unrotate(f, this.arm);
+      // Le contact se fait sur le pneu : le bras de levier ne dépasse pas son rayon.
+      const bx = clamp(x, -R, R), bz = clamp(z, -0.15, 0.15);
+      this.hitTorque[i] += (bz * F.x - bx * F.z) * WHEEL_SHARE * Math.min(1, near);
+    }
   }
 
   private readonly shares = [0, 0, 0, 0];
@@ -852,6 +917,7 @@ export class Vehicle {
   private crash(): void {
     const K = 1.6e6, C = 3e4, MU = 0.45, RADIUS = 0.05;
     this.scrape = 0;
+    this.hitTorque[0] = this.hitTorque[1] = 0;
     const g0 = this.ground;
     // Rejet rapide : voiture d'aplomb, loin des murs et sans suspension écrasée → rien ne touche.
     if (this.up_.y > 0.96 && !g0.wallHit(this.pos.x, this.pos.y, this.pos.z, 3.4)) {
@@ -897,7 +963,9 @@ export class Vehicle {
       const vt = v.sub(n.scale(vn));
       const vtl = vt.length();
       const ft = vtl > 1e-3 ? vt.scale((-MU * fn * Math.min(1, vtl / 0.5)) / vtl) : new V3();
-      this.addForce(n.scale(fn).add(ft), p);
+      const push = n.scale(fn).add(ft);
+      this.addForce(push, p);
+      this.hitWheel(push, lx, ly, lz);
       this.scrape += fn * Math.min(1, vtl / 3);
     }
     if (this.deformDirty) this.updateMechanicalDamage();

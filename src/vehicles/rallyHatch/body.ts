@@ -183,7 +183,15 @@ function uvOf(v: View, x: number, y: number, z: number, out: number[]): void {
   const u = Math.max(c[0] + 1, Math.min(c[2] - 1, px)), w = Math.max(c[1] + 1, Math.min(c[3] - 1, py));
   out.push(u / ATLAS, 1 - w / ATLAS);
 }
-function viewOf(nx: number, ny: number, z: number): View {
+/** UV de la vue de dessus de la planche en (x, z) (pièces posées sur le pavillon). */
+export function topUV(x: number, z: number): [number, number] {
+  const out: number[] = [];
+  uvOf('top', x, 0, z, out);
+  return [out[0], out[1]];
+}
+function viewOf(nx: number, ny: number, z: number, glass = false): View {
+  // Pare-brise et lunette : vus de face et de dos sur la planche (bandeaux de l'équipe).
+  if (glass && Math.abs(nx) > 0.3) return nx > 0 ? 'front' : 'rear';
   if (ny > 0.62) return 'top';
   if (nx > 0.62) return 'front';
   if (nx < -0.62) return 'rear';
@@ -250,7 +258,8 @@ export function buildBody(): BodyGeometry {
     }
   for (const n of N) n.normalize();
 
-  const expand = (list: number[], uv: boolean): THREE.BufferGeometry => {
+  const expand = (list: number[], glass: boolean): THREE.BufferGeometry => {
+    const uv = true;
     const pos: number[] = [], nor: number[] = [], uvs: number[] = [];
     for (let t = 0; t < list.length; t += 3) {
       const tri = [list[t], list[t + 1], list[t + 2]];
@@ -258,7 +267,7 @@ export function buildBody(): BodyGeometry {
       if (fn.lengthSq() < 1e-14) continue;
       fn.normalize();
       const zc = (P[tri[0]].z + P[tri[1]].z + P[tri[2]].z) / 3;
-      const v = viewOf(fn.x, fn.y, zc);
+      const v = viewOf(fn.x, fn.y, zc, glass);
       for (const k of tri) {
         pos.push(P[k].x, P[k].y, P[k].z);
         nor.push(N[k].x, N[k].y, N[k].z);
@@ -271,5 +280,5 @@ export function buildBody(): BodyGeometry {
     if (uv) g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
     return g;
   };
-  return { shell: expand(shellTris, true), glass: expand(glassTris, false) };
+  return { shell: expand(shellTris, false), glass: expand(glassTris, true) };
 }

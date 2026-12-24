@@ -121,8 +121,11 @@ On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture
 - **Rafale R5** (`src/vehicles/rallyHatch`, `src/physics/rafale.ts`) : citadine de rallye
   cinq portes refaite d'après la planche de décoration envoyée (vues de côté, de dessus, de
   face et d'arrière). La carrosserie est relevée sur ces vues et la décoration est la planche
-  elle-même, ramenée à la palette de la voiture, sans les marques ni les logos, avec le lettrage
-  du jeu (`tools/livery/build_livery.py` refait `livery.png`). Physique R5 : 1 230 kg, 1,6 l turbo
+  elle-même, pixel pour pixel, vitres comprises (bandeaux du pare-brise et de la lunette). Les
+  marques et logos sont remplacés par des sponsors fictifs de même style (`tools/livery/build_livery.py`
+  refait `livery.png`). Phares et feux sont de vraies optiques en relief (`lamps.ts`) : réflecteur,
+  projecteurs, signature LED, clignotants, feux de position, stop et recul, qui s'allument, et deux
+  vrais faisceaux (croisement rabattu, route plus loin). Physique R5 : 1 230 kg, 1,6 l turbo
   de 303 ch et 420 N·m, séquentielle 5 rapports, 4 roues motrices à autobloquants, pneus terre,
   frein à main hydraulique, cage de sécurité dans l'habitacle.
 - **Terre** : nouvelle surface (`Surface.Dirt`) avec son micro-relief (ornières, cailloux) ; les
@@ -150,10 +153,37 @@ pneus avant le ramènent, et il s'allège quand l'avant glisse. Le jeu coupe aus
 interne du G29. Tant que le retour de force n'est pas connecté, ce ressort reste actif : le jeu
 l'indique en bas de l'écran.
 
-Chaîne du retour de force (250 Hz, indépendante de l'affichage) : couple de crémaillère →
-séparation effort/détails → amortissement → lissage → compression douce (anti-saturation) →
-limite de force et de variation → moteur. Chaque étape a son réglage (`src/input/ffbSignal.ts`).
-Une barre au tableau de bord montre la force envoyée et signale la saturation.
+### Le retour de force : physique d'un côté, effets de l'autre
+
+Le jeu parle au G29 directement depuis le navigateur (WebHID, protocole classique de Logitech) :
+aucun programme à installer. Boucle à 250 Hz, indépendante de l'affichage.
+
+1. **Couple physique** (`Vehicle.steerTorque`, détail dans `steerForces`,
+   `src/physics/steeringForces.ts`) : moment autour des pivots avant des forces que la simulation
+   applique vraiment. Sept origines, dont la somme est exactement le couple : auto-alignement du
+   pneu, force latérale et chasse, charge (poids, bosses, suspension), traction et freinage, gomme
+   tordue, colonne, chocs sur les roues.
+2. **Effets ajoutés** (`src/input/ffbEffects.ts`) : amortissement (40 % d'origine, contre les
+   oscillations dues au retard du volant), friction, force de centrage et grain des surfaces
+   (tous à 0 % d'origine). Ils ne se mélangent jamais au couple physique.
+3. **Mise en forme** (`src/input/ffbSignal.ts`) : effort et détails séparés, lissage, sensibilité,
+   gain global, anti-saturation, compression douce, force maximale, protection des chocs.
+
+**Paramètres → Effets ajoutés → Voir les forces en conduite** affiche tout cela en direct.
+
+![Forces au volant en direct](docs/forces-volant.jpg)
+
+Une surface peut régler son grain avec le champ `ffb` de `SURFACES`
+(`src/physics/surfaceFfb.ts`) ; ses vraies vibrations viennent de son relief.
+
+Si le volant ne transmet rien : **Paramètres → Retour de force → Tester le moteur**, qui dit s'il
+reçoit les ordres et s'il bouge. Quand G HUB n'est pas ouvert, un G29 dont le bouton est sur PS4 (ou
+PS3) reste dans un mode qui ignore les forces ; le jeu l'en sort à la connexion, et il faut alors
+cliquer une seconde fois sur **Connecter**. S'il refuse, mettre le bouton du volant sur PS3.
+
+Limites : Chrome ou Edge sur ordinateur ; G29, G27, G25, Driving Force et G923 PlayStation (pas
+les G920 et G923 Xbox, qui parlent un autre protocole) ; le moteur d'un G29 (environ 2 N·m, 256
+niveaux) est plus faible qu'une vraie direction, d'où le gain et la compression.
 
 ## Le rendu (src/render)
 
