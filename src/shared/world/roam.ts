@@ -2,6 +2,7 @@ import { DT } from '../constants';
 import { NO_INPUT, type CarInput } from '../input';
 import { collideCars, draftFactor, newBody, stepDynamics, type CarBody } from '../cars/physics';
 import { carStats } from '../cars/stats';
+import { simSpecOf } from '../cars/sim';
 import { getWorld, surfPhysics, type World } from './world';
 
 /** Une voiture en balade libre. */
@@ -25,9 +26,9 @@ export type RoamEvent =
   | { type: 'boost'; id: string };
 
 /** Avance une voiture d'un pas dans le monde : dynamique, revêtement, décor. */
-export function stepRoamCar(world: World, b: CarBody, inp: CarInput, carId: number, draft: number): { wall: number; drift: boolean; offroad: boolean; boostStarted: boolean } {
+export function stepRoamCar(world: World, b: CarBody, inp: CarInput, carId: number, draft: number, sim = false): { wall: number; drift: boolean; offroad: boolean; boostStarted: boolean } {
   const surf = surfPhysics(world.surfAt(b.x, b.y));
-  const mods = { draft, stats: carStats(carId), damage: false };
+  const mods = { draft, stats: carStats(carId), damage: false, sim: sim ? simSpecOf(carId) : null };
   const res = stepDynamics(b, inp, DT, mods, surf.offroad, surf.grip);
   const wall = world.collide(b, mods);
   return { wall, drift: res.drift, offroad: res.offroad, boostStarted: res.boostStarted };
@@ -40,6 +41,8 @@ export function stepRoamCar(world: World, b: CarBody, inp: CarInput, carId: numb
 export class Roam {
   readonly world: World = getWorld();
   readonly state: RoamState = { tick: 0, cars: [] };
+  /** Conduite simulation (balade en solo). */
+  sim = false;
 
   add(id: string, name: string, carId: number, spawnId = 'festival'): RoamCar {
     const sp = this.world.layout.spawns.find((s) => s.id === spawnId) ?? this.world.layout.spawns[0];
@@ -70,7 +73,7 @@ export class Roam {
         break;
       }
     }
-    Object.assign(car, { x, y, a, vx: 0, vy: 0, w: 0, spin: 0, boostTicks: 0 });
+    Object.assign(car, { x, y, a, vx: 0, vy: 0, w: 0, spin: 0, boostTicks: 0, sim: undefined });
   }
 
   /** Voyage rapide / remise sur la route : refusé si la place n'est pas libre. */
@@ -87,7 +90,7 @@ export class Roam {
     s.tick++;
     for (const c of s.cars) c.draft = draftFactor(c, s.cars, 1);
     for (const c of s.cars) {
-      const res = stepRoamCar(this.world, c, inputs.get(c.id) ?? NO_INPUT, c.carId, c.draft);
+      const res = stepRoamCar(this.world, c, inputs.get(c.id) ?? NO_INPUT, c.carId, c.draft, this.sim);
       c.drift = res.drift;
       c.offroad = res.offroad;
       if (res.boostStarted) events.push({ type: 'boost', id: c.id });

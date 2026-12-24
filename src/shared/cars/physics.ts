@@ -4,6 +4,7 @@ import { clamp } from '../math';
 import { lateralOffset, nearestSample, type Track } from '../track/track';
 import { SURFACE_GRIP } from '../track/tracks';
 import type { CarStats } from './stats';
+import { stepSim, type SimSpec, type SimState } from './sim';
 
 /** État physique d'une voiture : tout ce que la prédiction client doit rejouer. */
 export interface CarBody {
@@ -25,6 +26,8 @@ export interface CarBody {
   damage: number;
   /** Transfert de charge longitudinal lissé (−1 : plongée au freinage, +1 : cabrage à l'accélération). */
   load?: number;
+  /** Mécanique de la conduite simulation (absente en arcade). */
+  sim?: SimState;
   /** Échantillon de piste le plus proche. */
   idx: number;
   /** Progression « déroulée » en échantillons : tours × n + idx (négative sur la grille). */
@@ -86,6 +89,8 @@ export interface StepMods {
   stats?: CarStats;
   /** Les chocs abîment la voiture. */
   damage?: boolean;
+  /** Conduite simulation : fiche technique de la voiture (sinon modèle arcade). */
+  sim?: SimSpec | null;
 }
 
 export interface StepResult {
@@ -151,6 +156,12 @@ export function hitWall(b: CarBody, nx: number, ny: number, over: number, mods: 
  * `offroad` : roues dans l'herbe ou le sable ; `surfGrip` : adhérence du revêtement (terre < 1).
  */
 export function stepDynamics(b: CarBody, inp: CarInput, dt: number, mods: StepMods, offroad: boolean, surfGrip = 1): StepResult {
+  if (mods.sim) {
+    // Pas de turbo en simulation (le nitro des boîtes d'objets reste possible).
+    const boosting = b.boostTicks > 0;
+    const { drift } = stepSim(b, inp, dt, mods.sim, { grip: surfGrip, offroad });
+    return { wall: false, wallPower: 0, offroad, drift, boostStarted: false, boosting };
+  }
   const draft = mods.draft ?? 0;
   const st = mods.stats ?? NEUTRAL;
   const cos = Math.cos(b.a), sin = Math.sin(b.a);

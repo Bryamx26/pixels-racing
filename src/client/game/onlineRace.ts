@@ -2,6 +2,7 @@ import { COUNTDOWN_TICKS, DT } from '../../shared/constants';
 import { packInput, type CarInput, type PackedInput } from '../../shared/input';
 import { lerp, lerpAngle, wrapAngle } from '../../shared/math';
 import { draftFactor, stepCar, updateProgress, type CarBody } from '../../shared/cars/physics';
+import { simSpecOf } from '../../shared/cars/sim';
 import { carStats } from '../../shared/cars/stats';
 import type { RaceEvent, RaceState, Racer } from '../../shared/race/race';
 import { getTrack, type Track } from '../../shared/track/track';
@@ -78,7 +79,7 @@ export class OnlineRace implements RaceView {
     this.history = this.history.filter((h) => h.seq > ack);
     const old = this.me;
     const { x, y, a, vx, vy, w, boost, boostTicks, spin, damage, idx, prog, load } = r!;
-    const body: CarBody = { x, y, a, vx, vy, w, boost, boostTicks, spin, damage, idx, prog, load };
+    const body: CarBody = { x, y, a, vx, vy, w, boost, boostTicks, spin, damage, idx, prog, load, sim: r!.sim ? { ...r!.sim } : undefined };
     let tick = state.tick;
     for (const h of this.history) {
       tick++;
@@ -113,6 +114,7 @@ export class OnlineRace implements RaceView {
       draft: this.draft,
       stats: carStats(me?.carId ?? 0),
       damage: st.options.damage && (me?.shield ?? 0) <= 0,
+      sim: st.options.sim ? simSpecOf(me?.carId ?? 0) : null,
     });
     updateProgress(b, this.track);
   }

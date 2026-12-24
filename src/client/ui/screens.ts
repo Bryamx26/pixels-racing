@@ -84,6 +84,7 @@ export function keysHelp(): string {
   return `<div class="keys">
   PC : <b>↑</b>/<b>Z</b> gaz · <b>↓</b>/<b>S</b> frein · <b>←→</b>/<b>Q D</b> diriger · <b>ESPACE</b> turbo · <b>E</b> objet · <b>V</b> vue 3D / iso · <b>ÉCHAP</b> menu.<br>
   ${pad}<br>
+  Conduite <b>Simulation</b> (Réglages) : <b>Maj</b>/<b>Ctrl</b> rapports, <b>Espace</b> frein à main, <b>C</b> caméra capot. Volant G29 : levier en H + embrayage, palettes, <b>OPTIONS</b> pause, <b>SHARE</b> caméra.<br>
   Freiner à pleine vitesse fait déraper ; déraper et rouler dans l'aspiration remplit le turbo. Voiture abîmée ? Arrête-toi sur la bande jaune des STANDS.<br>
   Mobile : volant ou ◀ ▶ à gauche ; GAZ, FREIN, TURBO et OBJET à droite. Tiens le téléphone à l'horizontale.
 </div>`;
@@ -148,6 +149,17 @@ export interface SettingsView {
   /** Vue 3D disponible (WebGL) et choisie. */
   view3d: boolean;
   has3d: boolean;
+  sim: boolean;
+  gearbox: number;
+  abs: boolean;
+  tcs: boolean;
+  carLock: boolean;
+  camera: number;
+  ffbSupported: boolean;
+  ffbConnected: boolean;
+  ffbStatus: string;
+  ffbStrength: number;
+  ffbInvert: boolean;
 }
 
 /** Réglages : volant (rotation, calibrage), vibrations, effets de vitesse. */
@@ -155,13 +167,42 @@ export function settingsScreen(v: SettingsView): string {
   const opt = (list: number[], sel: number) => list.map((n) => `<option value="${n}" ${n === sel ? 'selected' : ''}>${n}°</option>`).join('');
   return `<div class="screen">
     <div class="title small">RÉGLAGES</div>
+    <h3>CONDUITE</h3>
+    <div class="row settings-sim">
+      <label class="field">Physique<select data-a="sim">
+        <option value="0" ${v.sim ? '' : 'selected'}>Arcade</option>
+        <option value="1" ${v.sim ? 'selected' : ''}>Simulation</option>
+      </select></label>
+      <label class="field">Boîte de vitesses<select data-a="gearbox">
+        ${['Automatique', 'Séquentielle (palettes)', 'Manuelle en H + embrayage'].map((n, i) => `<option value="${i}" ${i === v.gearbox ? 'selected' : ''}>${n}</option>`).join('')}
+      </select></label>
+      ${v.has3d ? `<label class="field">Caméra<select data-a="camera">${['Poursuite', 'Capot', 'Pare-chocs'].map((n, i) => `<option value="${i}" ${i === v.camera ? 'selected' : ''}>${n}</option>`).join('')}</select></label>` : ''}
+    </div>
+    <label class="check"><input type="checkbox" data-a="abs" ${v.abs ? 'checked' : ''}> ABS (les roues ne se bloquent pas au freinage)</label>
+    <label class="check"><input type="checkbox" data-a="tcs" ${v.tcs ? 'checked' : ''}> Antipatinage et contrôle de stabilité (à couper pour drifter)</label>
+    <p class="hint">Simulation : pneus qui décrochent au-delà de la limite, transfert de poids au freinage, moteur avec frein moteur et rupteur, embrayage qui patine, calage si on lâche l'embrayage sans gaz.
+    En H : on ne passe un rapport qu'embrayage enfoncé (sinon la boîte craque). Clavier : <b>Maj</b> rapport +, <b>Ctrl</b> rapport −, <b>Espace</b> frein à main, <b>C</b> caméra.</p>
     <h3>VOLANT ET PÉDALIER</h3>
     <label class="check"><input type="checkbox" data-a="wheel" ${v.wheel ? 'checked' : ''}> Mode volant (direction linéaire, pédales séparées)</label>
+    <label class="check"><input type="checkbox" data-a="carlock" ${v.carLock ? 'checked' : ''}> En simulation, rotation du volant de chaque voiture (540° roadster, 720° drift, 900° berline…)</label>
     <div class="row">
       <label class="field">Rotation en jeu<select data-a="rotation">${opt([270, 360, 540, 720, 900, 1080], v.rotation)}</select></label>
       <label class="field">Ton volant (butée à butée)<select data-a="device">${opt([270, 540, 900, 1080], v.device)}</select></label>
     </div>
     <p class="hint">900° comme une vraie voiture : il faut tourner beaucoup, c'est précis. Moins de degrés = direction plus vive.</p>
+    <h3>RETOUR DE FORCE (LOGITECH G29, G27, G25)</h3>
+    <div class="ffb-status" id="ffb-status">${v.ffbStatus}</div>
+    ${
+      v.ffbSupported
+        ? `<div class="row">
+      <button class="secondary" data-a="ffb">${v.ffbConnected ? 'DÉCONNECTER' : 'CONNECTER LE RETOUR DE FORCE'}</button>
+      <button class="secondary" data-a="ffbtest">TESTER</button>
+      <label class="field">Force<select data-a="ffbstrength">${[20, 40, 55, 70, 85, 100].map((n) => `<option value="${n}" ${n === v.ffbStrength ? 'selected' : ''}>${n} %</option>`).join('')}</select></label>
+    </div>
+    <label class="check"><input type="checkbox" data-a="ffbinvert" ${v.ffbInvert ? 'checked' : ''}> Inverser le sens (si TESTER tourne le volant vers la gauche)</label>
+    <p class="hint">Choisis ton volant dans la fenêtre de Chrome. Le volant devient léger quand l'avant glisse, lourd à l'arrêt, tremble sur les vibreurs et la terre ; les LED du G29 affichent le régime. Sa butée suit la rotation de la voiture.</p>`
+        : ''
+    }
     <div class="wheel-live" id="wheel-live">Branche ton volant et touche-le pour qu'il soit détecté.</div>
     <div class="row"><button class="secondary" data-a="calib">CALIBRER LE VOLANT</button></div>
     <div class="calib" id="calib" hidden></div>
@@ -292,8 +333,9 @@ export function lobbyScreen(room: RoomInfo, myId: string, myCustom: TrackDef | n
         <label class="field">Tours<select data-a="laps">${lapOptions(room.laps)}</select></label>
         <label class="field">Bots<select data-a="bots">${botOptions(room.bots, MAX_PLAYERS - room.players.length)}</select></label>
       </div>
-      <div class="row"><label class="check"><input type="checkbox" data-a="items" ${room.items ? 'checked' : ''}> Boîtes d'objets</label></div>`
-    : `<p class="hint">${esc(track?.name ?? '')} · ${room.laps} tour${room.laps > 1 ? 's' : ''} · objets ${room.items ? 'oui' : 'non'} · l'hôte lance la course</p>`;
+      <div class="row"><label class="check"><input type="checkbox" data-a="items" ${room.items ? 'checked' : ''}> Boîtes d'objets</label></div>
+      <div class="row"><label class="check"><input type="checkbox" data-a="roomsim" ${room.sim ? 'checked' : ''}> Conduite simulation (vraie voiture)</label></div>`
+    : `<p class="hint">${esc(track?.name ?? '')} · ${room.laps} tour${room.laps > 1 ? 's' : ''} · objets ${room.items ? 'oui' : 'non'} · ${room.sim ? 'simulation' : 'arcade'} · l'hôte lance la course</p>`;
   return `<div class="screen wide">
     <h2>SALLE</h2>
     <div class="code-box">${room.code}</div>

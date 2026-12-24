@@ -41,7 +41,8 @@ export class LocalRoam implements RoamView {
   /** Appelé à chaque pas de simulation (défis). */
   onTick: ((me: RoamCar, events: RoamEvent[]) => void) | null = null;
 
-  constructor(name: string, carId: number, private controls: Controls, spawn = 'festival') {
+  constructor(name: string, carId: number, private controls: Controls, spawn = 'festival', sim = false) {
+    this.roam.sim = sim;
     this.roam.add(this.myId, name, carId, spawn);
   }
 

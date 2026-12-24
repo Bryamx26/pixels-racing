@@ -148,6 +148,7 @@ export class RoomManager {
         }
         const err = room.configure(s.id, {
           items: typeof msg.items === 'boolean' ? msg.items : undefined,
+          sim: typeof msg.sim === 'boolean' ? msg.sim : undefined,
           trackId: validTrack(msg.trackId),
           laps: validLaps(msg.laps),
           bots: typeof msg.bots === 'number' && Number.isFinite(msg.bots) ? msg.bots : undefined,

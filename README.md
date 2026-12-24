@@ -59,6 +59,18 @@ Docker : `docker compose up -d --build` (le classement est gardé dans le volume
 
 **Sensations** : transfert de charge (l'avant braque mieux au freinage), pneus qui lâchent progressivement en glisse, boîte à 6 rapports simulée (compte-tours, son), crissement des pneus, vent, vibreurs, fumée de drift, étincelles, traits de vitesse et halo du turbo, vibrations de la manette et du téléphone (désactivables dans les réglages).
 
+## Conduite simulation et volant Logitech G29
+
+Dans **Réglages → Conduite**, passe la physique en **Simulation** (sinon : arcade). Les bots roulent alors avec la même physique.
+
+- **Voiture réelle** (`src/shared/cars/sim.ts`) : une fiche technique par famille (masse, empattement, centre de gravité, courbe de couple, 6 rapports, freins, angle de braquage, rotation du volant). Pneus de type Pacejka avec glissement combiné, transfert de charge, frein moteur, rupteur, roues motrices qui patinent, blocage des roues sans ABS. 10 unités de jeu = 1 m ; le compteur affiche la vraie vitesse.
+- **Boîte** : automatique, séquentielle (palettes, Maj / Ctrl au clavier, RB / LB à la manette) ou **manuelle en H + embrayage** : le rapport ne passe qu'embrayage enfoncé (sinon la boîte craque), et on cale si on lâche l'embrayage sans gaz (redémarrage embrayage enfoncé ou au point mort).
+- **Aides** : ABS et antipatinage / contrôle de stabilité, désactivables (à couper pour drifter). Frein à main : Espace, X/□, ou un bouton du volant choisi au calibrage.
+- **G29** : embrayage sur l'axe 1, levier en H sur les boutons 12 à 17 + 18 (marche arrière), palettes 4 (+) et 5 (−), OPTIONS = pause, SHARE = caméra. Le calibrage (Réglages → CALIBRER) les retrouve sur un autre volant. En simulation, la rotation du volant est celle de la voiture (540° roadster, 720° drift, 800° GT, 900° berline et V8).
+- **Retour de force** (`src/client/input/ffb.ts`, Chrome ou Edge sur ordinateur, WebHID) : bouton « Connecter le retour de force » dans les réglages. Couple d'auto-alignement des pneus (le volant s'allège quand l'avant glisse), volant lourd à l'arrêt, amortissement, vibreurs et terre, chocs, butée physique à la rotation de la voiture, LED du compte-tours. Bouton TESTER + case « Inverser le sens » si le volant tire à l'envers.
+- **Caméras** (touche C) : poursuite, capot, pare-chocs.
+- Les records locaux et le fantôme de la simulation sont séparés de ceux de l'arcade ; le classement en ligne reste celui de l'arcade. En ligne, l'hôte coche « Conduite simulation » dans le salon.
+
 ## Organisation
 
 - `src/shared` : simulation commune client/serveur — physique (`cars/physics.ts`), circuits (`track/`), course, tours et bots (`race/`).

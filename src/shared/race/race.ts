@@ -3,6 +3,7 @@ import { NO_INPUT, type CarInput } from '../input';
 import { mulberry32 } from '../math';
 import { OFFROAD_DIST, collideCars, draftFactor, newBody, samePortion, stepCar, updateProgress, type CarBody } from '../cars/physics';
 import { carStats } from '../cars/stats';
+import { simSpecOf } from '../cars/sim';
 import { BRIDGE_RADIUS, getTrack, lateralOffset, pointAt, wrapIdx, type Track } from '../track/track';
 import { BotDriver } from './bot';
 
@@ -56,6 +57,8 @@ export interface RaceOptions {
   items: boolean;
   /** Les chocs abîment les voitures (réparation aux stands). */
   damage: boolean;
+  /** Conduite simulation pour toutes les voitures (pneus, moteur, boîte réels). */
+  sim?: boolean;
 }
 
 export const DEFAULT_OPTIONS: RaceOptions = { items: true, damage: true };
@@ -229,7 +232,12 @@ export class Race {
     for (const r of s.racers) {
       const auto = r.bot || r.finishTick >= 0 || autopilot.has(r.id);
       const inp = auto ? this.botInput(r) : (inputs.get(r.id) ?? NO_INPUT);
-      const res = stepCar(r, inp, t, DT, { draft: r.draft, stats: carStats(r.carId), damage: s.options.damage && r.shield <= 0 });
+      const res = stepCar(r, inp, t, DT, {
+        draft: r.draft,
+        stats: carStats(r.carId),
+        damage: s.options.damage && r.shield <= 0,
+        sim: s.options.sim ? simSpecOf(r.carId) : null,
+      });
       updateProgress(r, t);
       r.offroad = res.offroad;
       r.drift = res.drift;
@@ -295,7 +303,7 @@ export class Race {
 
   private botInput(r: Racer): CarInput {
     const driver = this.drivers.get(r.id)!;
-    const inp = driver.drive(r, this.track);
+    const inp = driver.drive(r, this.track, this.state.options.sim ? simSpecOf(r.carId) : null);
     if (r.item) {
       const s = this.state;
       const behind = s.racers.some(

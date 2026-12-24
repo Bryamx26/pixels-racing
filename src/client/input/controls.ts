@@ -21,6 +21,18 @@ export interface WheelConfig {
   gasRest: number;
   brakeAxis: number;
   brakeRest: number;
+  /** Pédale d'embrayage (−1 : aucune). */
+  clutchAxis: number;
+  clutchRest: number;
+  /** Boutons du levier en H : 1re à 6e puis marche arrière (−1 : non branché). */
+  gearButtons: number[];
+  /** Palettes au volant : rapport + et rapport −. */
+  shiftUpButton: number;
+  shiftDownButton: number;
+  /** Bouton du frein à main (−1 : aucun). */
+  handbrakeButton: number;
+  /** En simulation, prendre la rotation du volant de la vraie voiture (540° à 900°). */
+  carLock: boolean;
 }
 
 export const DEFAULT_WHEEL: WheelConfig = {
@@ -34,7 +46,25 @@ export const DEFAULT_WHEEL: WheelConfig = {
   gasRest: 1,
   brakeAxis: 5,
   brakeRest: 1,
+  // Logitech G29 / G920 / G923 sous Chrome : embrayage sur l'axe 1, levier en H sur les
+  // boutons 12 à 17 (1re à 6e) et 18 (marche arrière), palettes droite 4 (+) et gauche 5 (−).
+  clutchAxis: 1,
+  clutchRest: 1,
+  gearButtons: [12, 13, 14, 15, 16, 17, 18],
+  shiftUpButton: 4,
+  shiftDownButton: 5,
+  handbrakeButton: -1,
+  carLock: true,
 };
+
+/** Options de la conduite simulation, choisies dans les réglages. */
+export interface SimDriving {
+  on: boolean;
+  /** 0 automatique, 1 séquentielle, 2 levier en H. */
+  gearbox: number;
+  abs: boolean;
+  tcs: boolean;
+}
 
 /** Pression d'une pédale (0..1) à partir de sa valeur au repos. */
 export function pedal(v: number, rest: number): number {
@@ -63,6 +93,18 @@ export class Controls {
   wheel: WheelConfig = { ...DEFAULT_WHEEL };
   /** Vibrations (manette et téléphone). */
   rumbleOn = true;
+  /** Conduite simulation (boîte, embrayage, aides). */
+  sim: SimDriving = { on: false, gearbox: 0, abs: true, tcs: true };
+  /** Rotation du volant de la voiture pilotée (degrés), quand `wheel.carLock` est actif. */
+  carLockDeg = 900;
+  /** Rotation physique imposée au volant par le retour de force (sinon `wheel.device`). */
+  hardwareRange: number | null = null;
+  /** Dernière lecture du volant : angle (degrés) et vitesse de rotation (degrés/s). */
+  wheelDeg = 0;
+  wheelVel = 0;
+  /** Un volant a été lu au dernier tick. */
+  wheelActive = false;
+  private prevShift = { up: false, down: false };
   onEscape: () => void = () => {};
 
   constructor(private touchRoot: HTMLElement) {
@@ -176,33 +218,70 @@ export class Controls {
     return codes.some((c) => this.keys.has(c));
   }
 
+  /** Rotation du volant en jeu (degrés, butée à butée). */
+  steerRotation(): number {
+    return this.sim.on && this.wheel.carLock ? this.carLockDeg : this.wheel.rotation;
+  }
+
   /** Lit les commandes pour un tick de simulation. */
   read(dt: number): CarInput {
     const t = this.touchKeys;
+    const sim = this.sim.on;
     let left = this.down('ArrowLeft', 'KeyA') || t.has('left');
     let right = this.down('ArrowRight', 'KeyD') || t.has('right');
     let gas = this.down('ArrowUp', 'KeyW') || t.has('gas') ? 1 : 0;
     let brake = this.down('ArrowDown', 'KeyS') || t.has('brake') ? 1 : 0;
-    let boost = this.down('Space', 'ShiftLeft', 'ShiftRight') || t.has('boost');
-    let item = this.down('KeyE', 'KeyF', 'Enter', 'ControlLeft', 'ControlRight') || t.has('item');
+    // En simulation : pas de turbo ; Espace = frein à main, Maj = rapport +, Ctrl = rapport −.
+    let boost = !sim && (this.down('Space', 'ShiftLeft', 'ShiftRight') || t.has('boost'));
+    let item = this.down('KeyE', 'KeyF', 'Enter') || (!sim && this.down('ControlLeft', 'ControlRight')) || t.has('item');
+    let handbrake = sim && this.down('Space') ? 1 : 0;
+    let up = sim && this.down('ShiftLeft', 'ShiftRight', 'PageUp');
+    let downShift = sim && this.down('ControlLeft', 'ControlRight', 'PageDown');
+    let clutch = 0;
+    let gear = 0;
+    let hasClutch = false;
+    let hasLever = false;
     if (this.autoGas && !brake) gas = 1;
 
     let analog: number | null = null;
+    let wheelUsed = false;
     for (const pad of navigator.getGamepads?.() ?? []) {
       if (!pad) continue;
-      const btn = (i: number) => pad.buttons[i]?.value ?? 0;
+      const btn = (i: number) => (i >= 0 ? (pad.buttons[i]?.value ?? 0) : 0);
       const wheel = this.wheel;
       if (wheel.enabled && isWheelPad(pad)) {
         // Volant : braquage linéaire (sans zone morte ni filtrage), pédales séparées.
         const raw = (pad.axes[wheel.steerAxis] ?? 0) - wheel.steerCenter;
-        const deg = raw * wheel.steerSign * (wheel.device / 2);
-        analog = clamp(deg / (wheel.rotation / 2), -1, 1);
+        const deg = raw * wheel.steerSign * ((this.hardwareRange ?? wheel.device) / 2);
+        if (!wheelUsed) {
+          this.wheelVel = dt > 0 ? (deg - this.wheelDeg) / dt : 0;
+          this.wheelDeg = deg;
+        }
+        wheelUsed = true;
+        analog = clamp(deg / (this.steerRotation() / 2), -1, 1);
         gas = Math.max(gas, pedal(pad.axes[wheel.gasAxis] ?? wheel.gasRest, wheel.gasRest));
         brake = Math.max(brake, pedal(pad.axes[wheel.brakeAxis] ?? wheel.brakeRest, wheel.brakeRest));
         if (gas < 0.04) gas = 0;
         if (brake < 0.04) brake = 0;
-        boost ||= btn(0) > 0.5 || btn(4) > 0.5 || btn(5) > 0.5;
-        item ||= btn(1) > 0.5 || btn(2) > 0.5 || btn(3) > 0.5;
+        if (sim) {
+          if (wheel.clutchAxis >= 0 && wheel.clutchAxis < pad.axes.length) {
+            hasClutch = true;
+            const c = pedal(pad.axes[wheel.clutchAxis], wheel.clutchRest);
+            clutch = Math.max(clutch, c < 0.04 ? 0 : c);
+          }
+          wheel.gearButtons.forEach((b, i) => {
+            if (b < 0 || b >= pad.buttons.length) return;
+            hasLever = true;
+            if (btn(b) > 0.5) gear = i === 6 ? -1 : i + 1;
+          });
+          up ||= btn(wheel.shiftUpButton) > 0.5;
+          downShift ||= btn(wheel.shiftDownButton) > 0.5;
+          handbrake = Math.max(handbrake, btn(wheel.handbrakeButton));
+          item ||= btn(1) > 0.5 || btn(2) > 0.5 || btn(3) > 0.5;
+        } else {
+          boost ||= btn(0) > 0.5 || btn(4) > 0.5 || btn(5) > 0.5;
+          item ||= btn(1) > 0.5 || btn(2) > 0.5 || btn(3) > 0.5;
+        }
         continue;
       }
       const x = pad.axes[0] ?? 0;
@@ -216,8 +295,16 @@ export class Controls {
       const trig = (i: number) => (btn(i) < 0.06 ? 0 : (btn(i) - 0.06) / 0.94);
       gas = Math.max(gas, trig(7), btn(0));
       brake = Math.max(brake, trig(6), btn(1));
-      boost ||= btn(2) > 0.5 || btn(4) > 0.5;
-      item ||= btn(3) > 0.5 || btn(5) > 0.5;
+      if (sim) {
+        // Manette en simulation : RB/R1 rapport +, LB/L1 rapport −, X/□ frein à main, Y/△ objet.
+        up ||= btn(5) > 0.5;
+        downShift ||= btn(4) > 0.5;
+        handbrake = Math.max(handbrake, btn(2));
+        item ||= btn(3) > 0.5;
+      } else {
+        boost ||= btn(2) > 0.5 || btn(4) > 0.5;
+        item ||= btn(3) > 0.5 || btn(5) > 0.5;
+      }
       left ||= btn(14) > 0.5;
       right ||= btn(15) > 0.5;
     }
@@ -239,7 +326,31 @@ export class Controls {
       if (Math.sign(this.steer) !== target) this.steer = 0;
       this.steer = clamp(this.steer + target * dt * 6, -1, 1);
     }
-    return { throttle: gas, brake, steer: this.steer, boost, item };
+    this.wheelActive = wheelUsed;
+    if (!sim) return { throttle: gas, brake, steer: this.steer, boost, item };
+    // Palettes / touches : un seul tick par appui.
+    const shiftUp = up && !this.prevShift.up;
+    const shiftDown = downShift && !this.prevShift.down;
+    this.prevShift = { up, down: downShift };
+    // Levier en H sans volant (clavier, manette) : la boîte devient séquentielle.
+    let box = this.sim.gearbox;
+    if (box === 2 && !(wheelUsed && hasLever)) box = 1;
+    return {
+      throttle: gas,
+      brake,
+      steer: this.steer,
+      item,
+      raw: wheelUsed,
+      box,
+      gear: box === 2 ? gear : 0,
+      clutch: box === 2 ? clutch : 0,
+      autoClutch: box === 2 && !hasClutch,
+      shiftUp,
+      shiftDown,
+      handbrake,
+      abs: this.sim.abs,
+      tcs: this.sim.tcs,
+    };
   }
 }
 

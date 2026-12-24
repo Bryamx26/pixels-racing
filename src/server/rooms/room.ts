@@ -34,6 +34,8 @@ export class Room {
   race: Race | null = null;
   bots = 0;
   items = true;
+  /** Conduite simulation pour toute la salle. */
+  sim = false;
   custom: TrackDef | null = null;
   private events: RaceEvent[] = [];
   private endedAt = -1;
@@ -91,7 +93,7 @@ export class Room {
     this.broadcastInfo();
   }
 
-  configure(by: string, cfg: { trackId?: string; laps?: number; bots?: number; items?: boolean; custom?: TrackDef }): string | null {
+  configure(by: string, cfg: { trackId?: string; laps?: number; bots?: number; items?: boolean; sim?: boolean; custom?: TrackDef }): string | null {
     if (by !== this.hostId) return "Seul l'hôte peut changer les réglages.";
     if (this.race) return 'Course en cours.';
     if (cfg.trackId) this.trackId = cfg.trackId;
@@ -100,6 +102,7 @@ export class Room {
       this.trackId = cfg.custom.id;
     }
     if (cfg.items !== undefined) this.items = cfg.items;
+    if (cfg.sim !== undefined) this.sim = cfg.sim;
     if (cfg.laps !== undefined) this.laps = cfg.laps;
     if (cfg.bots !== undefined) this.bots = Math.max(0, Math.min(MAX_PLAYERS - this.members.size, cfg.bots | 0));
     this.broadcastInfo();
@@ -125,7 +128,7 @@ export class Room {
     }
     // Grille mélangée : personne ne part toujours en pole.
     entrants.sort(() => Math.random() - 0.5);
-    this.race = new Race(this.trackId, this.laps, entrants, Math.floor(Math.random() * 1e6), { items: this.items, damage: true });
+    this.race = new Race(this.trackId, this.laps, entrants, Math.floor(Math.random() * 1e6), { items: this.items, damage: true, sim: this.sim });
     for (const m of this.members.values()) {
       m.queue = [];
       m.input = NO_INPUT;
@@ -209,7 +212,7 @@ export class Room {
         host: m.session.id === this.hostId,
       }));
     const custom = this.custom && this.custom.id === this.trackId ? this.custom : null;
-    return { code: this.code, trackId: this.trackId, laps: this.laps, bots: this.bots, items: this.items, custom, phase: this.phase, players };
+    return { code: this.code, trackId: this.trackId, laps: this.laps, bots: this.bots, items: this.items, sim: this.sim, custom, phase: this.phase, players };
   }
 
   broadcast(msg: ServerMsg): void {
