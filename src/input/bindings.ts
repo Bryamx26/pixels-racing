@@ -5,7 +5,7 @@
 export type KeyAction =
   | 'throttle' | 'brake' | 'left' | 'right' | 'handbrake' | 'clutch' | 'shiftUp' | 'shiftDown' | 'camera'
   | 'lookLeft' | 'lookRight' | 'lookBack' | 'reset' | 'starter' | 'lights' | 'hud' | 'repair' | 'pause';
-export type PadAction = 'throttle' | 'brake' | 'handbrake' | 'clutch' | 'shiftUp' | 'shiftDown' | 'camera' | 'reset' | 'pause';
+export type PadAction = 'throttle' | 'brake' | 'handbrake' | 'clutch' | 'shiftUp' | 'shiftDown' | 'camera' | 'reset' | 'repair' | 'pause';
 
 export interface Bindings {
   /** La première touche est celle que le joueur choisit ; les suivantes restent en secours. */
@@ -34,7 +34,7 @@ export const defaultBindings = (): Bindings => ({
     repair: ['Backspace'],
     pause: ['Escape', 'KeyP'],
   },
-  pad: { throttle: 7, brake: 6, handbrake: 0, clutch: 2, shiftUp: 5, shiftDown: 4, camera: 3, reset: 8, pause: 9 },
+  pad: { throttle: 7, brake: 6, handbrake: 0, clutch: 2, shiftUp: 5, shiftDown: 4, camera: 3, reset: 8, repair: 1, pause: 9 },
 });
 
 export const KEY_NAMES: Record<KeyAction, string> = {
