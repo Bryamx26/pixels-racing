@@ -21,6 +21,12 @@ export const DRIFT_CARS: CarDef[] = [
   { id: 19, name: 'Sakura', color: '#ff7a1a', accent: '#1c1c22', drift: true },
 ];
 
-export const CARS: readonly CarDef[] = [...ATLAS_CARS, ...DRIFT_CARS];
+/** Voitures ajoutées ensuite (modèle 3D dédié). */
+export const EXTRA_CARS: CarDef[] = [
+  // Grande berline sportive bleue, d'après l'image envoyée par bryam (nom original, sans marque).
+  { id: 20, name: 'Tempête', color: '#2456d4', accent: '#121216' },
+];
+
+export const CARS: readonly CarDef[] = [...ATLAS_CARS, ...DRIFT_CARS, ...EXTRA_CARS];
 /** Nombre de voitures dessinées sur la planche de sprites. */
 export const ATLAS_COUNT = ATLAS_CARS.length;

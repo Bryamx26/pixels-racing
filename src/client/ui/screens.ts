@@ -34,7 +34,7 @@ export function clear(): void {
 export const thumbs = { url: thumbAtlasUrl, hd: false };
 
 export function carThumb(carId: number, scale?: number): string {
-  return `<div class="car-thumb${thumbs.hd ? ' hd' : ''}" style="--atlas:url(${thumbs.url()});--cx:${carId % 4};--cy:${Math.floor(carId / 4)}${scale ? `;--s:${scale}` : ''}"></div>`;
+  return `<div class="car-thumb${thumbs.hd ? ' hd' : ''}" style="--atlas:url(${thumbs.url()});--cx:${carId % 4};--cy:${Math.floor(carId / 4)};--rows:${Math.ceil(CARS.length / 4)}${scale ? `;--s:${scale}` : ''}"></div>`;
 }
 
 /** Grille de choix des 16 voitures. `taken` : voitures déjà prises par d'autres joueurs. */
