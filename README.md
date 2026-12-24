@@ -1,6 +1,11 @@
 # Pixels Racing
 
-Jeu de course en pixel art **isométrique**, **multijoueur en ligne** dans le navigateur, jouable sur **PC et mobile**.
+Jeu de course et de **rallye en 3D**, **multijoueur en ligne** dans le navigateur, jouable sur **PC et mobile**.
+
+- **Vue 3D** (Three.js, style low poly) : caméra derrière la voiture qui suit la trajectoire et laisse voir la glisse, relief, route qui monte et descend, arbres, rochers, spectateurs dans les virages, arche de départ, ciel, ombres, montagnes au loin. Voitures à facettes avec livrée, aileron, bavettes, roues qui tournent et braquent, feux stop ; poussière sur la terre, gerbes de neige, fumée des pneus, traces au sol, flammes du turbo. Barrières selon le décor : rubalise (terre, neige), rail (corniche), pneus (circuits), béton (ville). La vue isométrique pixel art reste disponible (RÉGLAGES, ou touche **V** en course) et sert au monde ouvert.
+![Spéciale de la Pinède en 3D](docs/apercu-3d-pinede.png)
+
+- **RALLYE** (accueil) : trois spéciales chronométrées en un seul passage, seul contre ton fantôme, temps envoyé au classement en ligne. **Spéciale de la Pinède** (terre, forêt), **Col des Neiges** (neige, lacets qui montent vers le col) et **La Corniche** (asphalte, falaise au-dessus de la mer). Une spéciale du jour change chaque jour. Le revêtement compte : la terre (×0,84) et la neige (×0,72) accrochent moins que l'asphalte.
 
 - Vue isométrique : voitures en voxels inspirées de vrais modèles (muscle car à prise d'air et pare-chocs chromés, sportive, citadine, berline, SUV, monster truck), vitres bleutées, phares, couleurs reprises des anciens designs. Elles sont dessinées un peu plus petites (la hitbox reste à 1/4 de la chaussée) avec une caméra légèrement reculée. Circuits entourés d'une ville en blocs et d'arbres, pont surélevé sur pilotis. Un décor qui cache ta voiture devient transparent.
 - 20 voitures en 5 familles : **Équilibrée**, **Vitesse** (pointe haute, moins d'adhérence), **Agile** (accélère et tourne mieux), **Lourde** (pousse les autres, encaisse mieux les chocs) et **Drift** (Kaido, Touge, Ronin, Sakura : propulsions à ailes et ailes élargies qui tiennent la glisse à l'accélérateur).
@@ -44,6 +49,7 @@ Docker : `docker compose up -d --build` (le classement est gardé dans le volume
 | Turbo | Espace ou Maj | TURBO | X / LB | □ / L1 |
 | Objet | E, F, Entrée ou Ctrl | OBJET | Y / RB | △ / R1 |
 | Menu, pause | Échap | II | MENU | OPTIONS |
+| Vue 3D / isométrique | V | RÉGLAGES | | |
 | Carte (monde ouvert) | M | CARTE | VIEW | CREATE |
 | Remise sur la route | R | ROUTE ↺ | L3 / R3 | L3 / R3 |
 
@@ -58,7 +64,8 @@ Docker : `docker compose up -d --build` (le classement est gardé dans le volume
 - `src/shared` : simulation commune client/serveur — physique (`cars/physics.ts`), circuits (`track/`), course, tours et bots (`race/`).
 - `src/shared/world` : monde ouvert — plan de la carte (`layout.ts`), revêtements et collisions avec le décor (`world.ts`), balade partagée (`roam.ts`), défis (`challenges.ts`).
 - `src/server` : HTTP + WebSocket, salles par code, mondes ouverts (`rooms/roamRoom.ts`), classement (`records/records.ts`, API `GET/POST /api/records`).
+- `src/client/render3d` : vue 3D des courses — relief (`heights.ts`, visuel seulement : la simulation reste à plat), décor du circuit (`trackScene.ts`), voitures low poly et vignettes (`carModel.ts`), caméra, particules et traces (`renderer3d.ts`).
 - `src/client` : éditeur (`editor/`, vu de dessus), fantôme (`game/ghost.ts`), rendu isométrique (`render/iso*.ts`, monde ouvert cuit en tuiles à la demande dans `render/world*.ts`, interface dans `roam/`) en Canvas basse résolution agrandi sans lissage, HUD, écrans, commandes.
 - `tools/sprites/extract.py` : découpe la planche `voitures-sheet.png` en atlas (`pip install pillow numpy`).
 
-Ajouter un circuit : une entrée dans `src/shared/track/tracks.ts` (boucle de points de contrôle). `npm test` vérifie que la piste ne se chevauche pas, que les virages sont assez larges et que 8 bots bouclent la course ; il teste aussi le turbo, les objets et les dégâts.
+Ajouter un circuit : une entrée dans `src/shared/track/tracks.ts` (boucle de points de contrôle ; `theme` forest/snow/coast/city choisit le décor 3D, `surface` terre/neige l'adhérence ; une spéciale de rallye est un circuit avec le thème forest, snow ou coast). `npm test` vérifie que la piste ne se chevauche pas, que les virages sont assez larges et que 8 bots bouclent la course ; il teste aussi le turbo, les objets et les dégâts.

@@ -40,6 +40,16 @@ html, body {
   touch-action: none;
 }
 
+#game3d {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+}
+#game3d[hidden] { display: none; }
+
 /* ---------- HUD ---------- */
 #hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--pixel); }
 .hud-tl {
@@ -292,6 +302,7 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
   image-rendering: pixelated;
   flex: none;
 }
+.car-thumb.hd { image-rendering: auto; }
 .player .car-thumb { --s: 0.75; }
 .cars { display: grid; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); gap: 6px; }
 .car-pick {
@@ -392,6 +403,32 @@ button:disabled { opacity: 0.4; cursor: not-allowed; }
 
 /* ---------- Monde ouvert ---------- */
 .roam-btn { background: linear-gradient(90deg, #ff7a1a, #c06bd8); min-width: 260px; }
+.rally-btn { background: linear-gradient(90deg, #ffcc33, #e0532a); min-width: 260px; }
+
+/* ---------- Rallye : cartes des spéciales ---------- */
+.stages { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 8px; margin: 8px 0; }
+.stage {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px;
+  text-align: left;
+  background: #2a0e16;
+  color: var(--text);
+  border: 3px solid #4a1a26;
+  box-shadow: none;
+}
+.stage.sel { border-color: var(--accent); background: #3a121e; }
+.stage .stage-map { width: 64px; height: 64px; flex: none; background: rgba(0, 0, 0, 0.3); }
+.stage .stage-map path { fill: none; stroke: #fff; stroke-width: 4; stroke-linejoin: round; }
+.stage .stage-map circle { fill: #5ee87a; }
+.stage-txt { display: grid; gap: 4px; font-size: 9px; }
+.stage-txt b { font-size: 11px; }
+.stage-txt .surf { justify-self: start; padding: 2px 6px; background: var(--accent); color: #2a0e16; font-weight: bold; }
+.stage.terre .surf { background: #d98a45; }
+.stage.neige .surf { background: #dfe9f5; }
+.stage.asphalte .surf { background: #9aa0aa; }
+.stage-txt .today { color: var(--accent); }
 #roam-hud { position: absolute; inset: 0; pointer-events: none; font-family: var(--pixel); }
 .roam-bars { top: calc(10px + var(--safe-t)); }
 .roam-boards { font-size: 8px; color: #ffb347; text-shadow: 2px 2px 0 #000; }

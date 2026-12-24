@@ -4,6 +4,12 @@
  * Pour ajouter un circuit : un nouvel objet ici. `npm test` vérifie que les portions
  * de piste ne se chevauchent pas et que les virages ne sont pas trop serrés.
  */
+export type Surface = 'asphalte' | 'terre' | 'neige';
+
+/** Adhérence de chaque revêtement (multiplie l'adhérence des pneus). */
+export const SURFACE_GRIP: Record<Surface, number> = { asphalte: 1, terre: 0.84, neige: 0.72 };
+export const SURFACE_NAMES: Record<Surface, string> = { asphalte: 'Asphalte', terre: 'Terre', neige: 'Neige' };
+
 export interface TrackDef {
   id: string;
   name: string;
@@ -16,8 +22,13 @@ export interface TrackDef {
   grass: string;
   /** Pont : la piste se croise en ce point, le second passage est en hauteur. */
   bridge?: [number, number];
-  /** Décor urbain : rues et immeubles autour de la piste (sinon campagne). */
-  theme?: 'city';
+  /**
+   * Décor : ville (rues et immeubles), forêt de pins, bord de mer (la mer au sud, sous la
+   * corniche) ou montagne enneigée. Sans thème : campagne.
+   */
+  theme?: 'city' | 'forest' | 'coast' | 'snow';
+  /** Revêtement : la terre et la neige accrochent moins que l'asphalte (par défaut). */
+  surface?: Surface;
   /** Rivière (décor) : ligne médiane et largeur ; la piste la franchit sur des ponts. */
   river?: { points: [number, number][]; width: number };
   /** Parc (décor) : polygone de pelouse, et un étang (centre, rayons). */
@@ -83,6 +94,54 @@ export const TRACKS: TrackDef[] = [
       [600, 2150], [1000, 2150], [1200, 1850], [1450, 1300], [1700, 850], [2050, 700], [2600, 650], [3100, 800],
       [3300, 1200], [3150, 1650], [2700, 1900], [2200, 1950], [1850, 1750], [1450, 1300], [1100, 1000], [850, 600],
       [500, 450], [250, 800], [300, 1300], [250, 1800], [350, 2100],
+    ],
+  },
+  // Spéciales de rallye (vue 3D) : terre en forêt, lacets dans la neige, corniche en bord de mer.
+  {
+    id: 'pinede',
+    name: 'Spéciale de la Pinède',
+    width: 4400,
+    height: 3400,
+    seed: 103,
+    grass: '#6f9a3a',
+    theme: 'forest',
+    surface: 'terre',
+    points: [
+      [1200, 3000], [1900, 3050], [2500, 2950], [3000, 3050], [3500, 2900], [3850, 2550], [3650, 2250], [3250, 2080],
+      [3250, 1750], [3450, 1580], [3800, 1500], [4000, 1150], [3700, 800], [3200, 680], [2850, 820], [2500, 620],
+      [2000, 450], [1450, 700], [1350, 1000], [1600, 1300], [1500, 1650], [1050, 1800], [600, 1780], [450, 2150],
+      [700, 2600], [900, 2900],
+    ],
+  },
+  {
+    id: 'col',
+    name: 'Col des Neiges',
+    width: 3300,
+    height: 3900,
+    seed: 211,
+    grass: '#e8eef4',
+    theme: 'snow',
+    surface: 'neige',
+    points: [
+      [1200, 3500], [2600, 3500], [2950, 3380], [2970, 3070], [2600, 2950], [1000, 2950], [700, 2830], [680, 2520],
+      [1000, 2400], [2600, 2400], [2950, 2280], [2970, 1970], [2600, 1850], [1000, 1850], [700, 1730], [680, 1420],
+      [1000, 1300], [2600, 1300], [2950, 1180], [2970, 870], [2600, 750], [1000, 750], [550, 800], [330, 1200],
+      [330, 2000], [330, 2800], [380, 3300], [700, 3500],
+    ],
+  },
+  {
+    id: 'corniche',
+    name: 'La Corniche',
+    width: 4400,
+    height: 3000,
+    seed: 307,
+    grass: '#8fa94a',
+    theme: 'coast',
+    surface: 'asphalte',
+    points: [
+      [1000, 2500], [1800, 2600], [2600, 2450], [3300, 2550], [3900, 2300], [4000, 1800], [3600, 1500], [3700, 1000],
+      [3300, 600], [2750, 650], [2500, 1050], [2100, 1000], [1700, 600], [1000, 450], [600, 800], [850, 1150],
+      [1250, 1350], [1300, 1650], [1050, 1850], [600, 1900], [400, 2300], [600, 2550],
     ],
   },
 ];

@@ -2,6 +2,7 @@ import { CAR_LENGTH, CAR_WIDTH, KERB_WIDTH, ROAD_WIDTH, WALL_DIST } from '../con
 import type { CarInput } from '../input';
 import { clamp } from '../math';
 import { lateralOffset, nearestSample, type Track } from '../track/track';
+import { SURFACE_GRIP } from '../track/tracks';
 import type { CarStats } from './stats';
 
 /** État physique d'une voiture : tout ce que la prédiction client doit rejouer. */
@@ -114,7 +115,7 @@ export function forwardSpeed(b: CarBody): number {
 /** Avance une voiture d'un pas (`dt` s) sur un circuit. */
 export function stepCar(b: CarBody, inp: CarInput, track: Track, dt: number, mods: StepMods = {}): StepResult {
   const offroad = Math.abs(lateralOffset(track, b.idx, b.x, b.y)) > OFFROAD_DIST;
-  const res = stepDynamics(b, inp, dt, mods, offroad);
+  const res = stepDynamics(b, inp, dt, mods, offroad, SURFACE_GRIP[track.def.surface ?? 'asphalte']);
   // Mur de pneus : on replace la voiture et on annule la vitesse sortante (léger rebond).
   b.idx = nearestSample(track, b.x, b.y, b.idx);
   let wallPower = 0;
