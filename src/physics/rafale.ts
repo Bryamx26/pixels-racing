@@ -114,4 +114,4 @@ function R_COM_X(): number {
 
 /** Mesures sur asphalte plat (tests/interface.ts). */
 export const RAFALE_TOP_SPEED_KMH = 187;
-export const RAFALE_ZERO_TO_100_S = 5.0;
+export const RAFALE_ZERO_TO_100_S = 5.1;

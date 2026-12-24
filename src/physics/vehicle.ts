@@ -10,7 +10,7 @@
  */
 import { clamp, Quat, RPM, V3 } from './math';
 import { clutchEngagement, diffLock, Engine, type Drive } from './drivetrain';
-import { SURFACES, Surface, type Ground, type GroundHit } from './ground';
+import { SURFACES, Surface, type Ground, type GroundHit, type SurfaceId, type SurfaceInfo } from './ground';
 import { bend, sedanCrashNodes, zoneDamage, type CrashNode } from './softbody';
 import { centeringTorque, clearForces, FORCE_KEYS, noForces } from './steeringForces';
 import type { CarSpec } from './tempete';
@@ -95,7 +95,7 @@ export interface WheelState {
   compression: number;
   compressionVel: number;
   contact: boolean;
-  surface: Surface;
+  surface: SurfaceId;
   /** Rotation (rad/s), angle cumulé (rad) et braquage (rad, + = gauche). */
   omega: number;
   angle: number;
@@ -496,14 +496,17 @@ export class Vehicle {
       c.n.set(g.nx, g.ny, g.nz);
       const denom = up.dot(c.n);
       const relief = this.ground.relief;
-      let bump = 0;
+      // Sol meuble : le pneu s'y enfonce (la voiture roule plus bas) et le sol se tasse sous lui.
+      const ground = SURFACES[g.surface];
+      let bump = -(ground.sink ?? 0);
       if (relief) {
-        bump = relief(mount.x, mount.z, g.surface);
+        bump += relief(mount.x, mount.z, g.surface);
         // Pente locale de la bosse sous le pneu : elle incline la force du sol, ce qui tire
         // un peu la roue de côté. C'est ainsi que la route « remonte » dans la direction.
         const e = 0.14;
-        c.n.x -= clamp((relief(mount.x + e, mount.z, g.surface) - bump) / e, -0.15, 0.15);
-        c.n.z -= clamp((relief(mount.x, mount.z + e, g.surface) - bump) / e, -0.15, 0.15);
+        const b0 = bump + (ground.sink ?? 0);
+        c.n.x -= clamp((relief(mount.x + e, mount.z, g.surface) - b0) / e, -0.15, 0.15);
+        c.n.z -= clamp((relief(mount.x, mount.z + e, g.surface) - b0) / e, -0.15, 0.15);
         const nl = c.n.length();
         c.n.set(c.n.x / nl, c.n.y / nl, c.n.z / nl);
       }
@@ -519,7 +522,9 @@ export class Vehicle {
         w.contact = true;
         w.surface = g.surface;
         // Pincement de la jante au-delà de 6 cm d'écrasement.
-        ft = Math.max(0, squash * s.tyreK + Math.max(0, squash - 0.06) * 2.5e6 - w.hubVel * s.tyreC);
+        // Sol mou (boue, sable, neige) : sa raideur s'ajoute en série à celle du pneu.
+        const k = s.tyreK * (ground.stiffness ?? 1);
+        ft = Math.max(0, squash * k + Math.max(0, squash - 0.06) * 2.5e6 - w.hubVel * s.tyreC);
       } else w.contact = false;
       w.load = ft;
       mount.addScaled(up, -Math.min(dist, s.travel - w.compression + R));
@@ -660,25 +665,26 @@ export class Vehicle {
         const slipVel = w.omega * R - vx;
         w.kappa = clamp((w.kappa + (dt * slipVel) / tp.relaxLong) / (1 + (dt * absVx) / tp.relaxLong), -4, 4);
         w.alpha = clamp((w.alpha + (dt * vy) / tp.relaxLat) / (1 + (dt * absVx) / tp.relaxLat), -3, 3);
-        // Pneus terre : ils mordent dans les sols meubles (jamais plus que sur l'asphalte).
-        const grip = sf.grip < 0.9 && tp.loose ? Math.min(0.95, sf.grip * tp.loose) : sf.grip;
-        tyre.forces(w.load, w.kappa, w.alpha, grip, this.tmp, sf.peakScale);
+        const { grip, lateral } = surfaceGrip(sf, tp.loose, w.kappa, absVx);
+        tyre.forces(w.load, w.kappa, w.alpha, grip, this.tmp, sf.peakScale, lateral);
         let fx = this.tmp.fx, fy = this.tmp.fy;
         // Amortissement à très basse vitesse (évite que la voiture tremble à l'arrêt).
         const low = clamp(1 - absVx / 2.5, 0, 1);
-        const lim = tyre.maxForce(w.load, sf.grip);
+        const lim = tyre.maxForce(w.load, Math.max(grip, lateral));
         if (low > 0) {
           fx = clamp(fx + slipVel * 900 * low, -lim, lim);
           fy = clamp(fy - vy * 2500 * low, -lim, lim);
         }
-        // Résistance au roulement et enfoncement (herbe, graviers).
-        const roll = (sf.rolling + sf.drag * absVx) * w.load;
-        fx -= Math.sign(vx) * Math.min(roll, absVx * 400);
+        // Résistance au roulement et enfoncement (herbe, graviers, boue, sable) : une force sur la
+        // caisse, au contact, opposée au déplacement. Elle n'entre pas dans l'équilibre de la roue :
+        // sinon la roue libre la compenserait en accélérant, et elle disparaîtrait.
+        const roll = -Math.sign(vx) * Math.min((sf.rolling + sf.drag * absVx) * w.load, absVx * 400);
         w.fx = fx;
         w.fy = fy;
         w.slip = this.tmp.slip;
         w.slideSpeed = Math.hypot(slipVel, vy) * clamp(w.slip - 0.7, 0, 1);
-        const F = this.tmpB.set(f.x * fx + r.x * fy, f.y * fx + r.y * fy, f.z * fx + r.z * fy);
+        const fxr = fx + roll;
+        const F = this.tmpB.set(f.x * fxr + r.x * fy, f.y * fxr + r.y * fy, f.z * fxr + r.z * fy);
         this.addForce(F, c.point);
         // Part de la réaction du sol que la suspension (le long de l'axe de caisse) n'a pas prise.
         const along = c.n.dot(up);
@@ -980,4 +986,31 @@ export class Vehicle {
       w.toe = (w.left ? 1 : -1) * bentToe * (w.front ? 1 : 0.6);
     }
   }
+}
+
+/**
+ * Adhérence d'une surface pour un pneu, en long (accélération, freinage) et en travers (virage).
+ * Tout vient des propriétés de la surface : une surface ajoutée au registre n'a rien à coder ici.
+ * @param loose avantage des pneus terre (TyreParams.loose)
+ * @param kappa glissement longitudinal (< 0 = freinage)
+ * @param v vitesse de roulement (m/s)
+ */
+export function surfaceGrip(sf: SurfaceInfo, loose: number | undefined, kappa: number, v: number): { grip: number; lateral: number } {
+  let g = sf.grip, l = sf.lateral ?? sf.grip;
+  // Pneus terre : ils mordent dans les sols meubles (jamais plus que sur l'asphalte).
+  const lo = sf.loose ?? 0;
+  if (loose && lo > 0) {
+    const k = 1 + (loose - 1) * lo;
+    g = Math.min(0.95, g * k);
+    l = Math.min(0.95, l * k);
+  }
+  // Roue qui freine : un sol meuble forme un bourrelet devant le pneu.
+  if (kappa < 0 && sf.brake !== undefined) g *= 1 + (sf.brake - 1) * Math.min(1, -kappa / 0.15);
+  // Film d'eau : l'adhérence baisse avec le carré de la vitesse (aquaplanage progressif).
+  if (sf.water) {
+    const wf = Math.max(0.3, 1 - sf.water * (v / 50) ** 2);
+    g *= wf;
+    l *= wf;
+  }
+  return { grip: g, lateral: l };
 }

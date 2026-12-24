@@ -157,7 +157,12 @@ let hiNm = 0;
 {
   const r = new Rig();
   r.car.assists = { ...r.car.assists, drive: 'RWD', tcs: false };
-  r.to(65).run(0.5, 120, { throttle: 0.4 }).run(0.45, 140, { throttle: 0.6, handbrake: 1 });
+  r.to(65);
+  // En 3e, quel que soit le moment où la boîte automatique a passé les rapports : en 2e, le frein
+  // moteur retient les roues arrière et le frein à main ne les bloque pas.
+  r.car.assists = { ...r.car.assists, gearbox: 'sequential' };
+  if (r.car.gear < 3) r.run(0.05, 120, { shiftUp: true }).run(0.3, 120, {});
+  r.run(0.5, 120, { throttle: 0.4 }).run(0.45, 140, { throttle: 0.6, handbrake: 1 });
   const rear = Math.max(r.car.wheels[2].slip, r.car.wheels[3].slip);
   const yaw = -r.car.angVel.y;
   r.run(1, null, { throttle: 0.5 });

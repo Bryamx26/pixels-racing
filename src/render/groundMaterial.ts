@@ -5,6 +5,7 @@
  * par rapport à l'autre, puis teintées par un bruit à grande échelle : pas de motif visible.
  */
 import * as THREE from 'three';
+import type { SurfaceLook } from '../physics/ground';
 import type { GroundTextures } from './textures';
 
 const COMMON = /* glsl */ `
@@ -31,8 +32,35 @@ const NORMAL = /* glsl */ `
   normal = normalize(normal + (viewMatrix * vec4(gSlope.x, 0.0, gSlope.y, 0.0)).xyz * gSlope.w);
 `;
 
-function patch(mat: THREE.MeshStandardMaterial, tex: GroundTextures, key: string, vertex: [string, string], head: string, body: string): void {
+/** Teinte, eau, neige et brillance d'une surface (voir SurfaceLook) : uniformes du matériau. */
+const LOOK = /* glsl */ `
+  uniform vec3 uTint;
+  uniform float uWet;
+  uniform float uSnow;
+  uniform float uGloss;
+  uniform vec4 uColor;
+  // Couleur propre d'une matière (rgb, part a) posée sur le grain du matériau de base.
+  vec3 recolor(vec3 col, vec4 c) {
+    float l = dot(col, vec3(0.3, 0.59, 0.11));
+    return c.a > 0.0 ? mix(col, c.rgb * (l / 0.2), c.a) : col;
+  }
+`;
+
+function lookUniforms(look?: SurfaceLook): Record<string, THREE.IUniform> {
+  const t = look?.tint ?? [1, 1, 1];
+  const c = look?.color;
+  return {
+    uTint: { value: new THREE.Vector3(t[0], t[1], t[2]) },
+    uWet: { value: look?.wet ?? 0 },
+    uSnow: { value: look?.snow ?? 0 },
+    uGloss: { value: look?.gloss ?? 0 },
+    uColor: { value: c ? new THREE.Vector4(c[0], c[1], c[2], 0.9) : new THREE.Vector4(0, 0, 0, 0) },
+  };
+}
+
+function patch(mat: THREE.MeshStandardMaterial, tex: GroundTextures, key: string, vertex: [string, string], head: string, body: string, extra: Record<string, THREE.IUniform> = {}): void {
   mat.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, extra);
     sh.uniforms.tAlbedo = { value: tex.albedo };
     sh.uniforms.tSlope = { value: tex.normal };
     sh.uniforms.tMacro = { value: tex.macro };
@@ -52,7 +80,7 @@ function patch(mat: THREE.MeshStandardMaterial, tex: GroundTextures, key: string
  * Chaussée. Attributs : aRoad = (u, s, usure, demi-largeur), aLine = (position de la trajectoire,
  * quantité de gomme).
  */
-export function roadMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
+export function roadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   patch(
     mat,
@@ -62,6 +90,7 @@ export function roadMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
     /* glsl */ `
       varying vec4 vRoad;
       varying vec2 vLine;
+      ${LOOK}
       float h1(float n) { return fract(sin(n * 91.345) * 47453.5453); }
       float band(float d, float w) { float a = min(fwidth(d), 0.12) + 0.004; return 1.0 - smoothstep(w - a, w + a, abs(d)); }
     `,
@@ -120,11 +149,23 @@ export function roadMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
         float paint = ln * mix(0.35, 1.0, worn2);
         col = mix(col, vec3(0.62, 0.61, 0.57) * (0.8 + 0.25 * m2.r), paint * 0.93);
         rough = mix(rough, 0.62, paint);
+        // Matière (asphalte mouillé, glace, béton) : teinte, eau en flaques, givre, brillance.
+        col = recolor(col * uTint, uColor);
+        float puddle = smoothstep(0.42, 0.72, m1.b * 0.55 + m2.a * 0.45 - abs(u) / hw * 0.15);
+        float wet = uWet * (0.7 + 0.3 * puddle);
+        col *= 1.0 - 0.5 * wet;
+        rough = mix(rough, 0.07, wet * (0.55 + 0.45 * puddle));
+        bump *= 1.0 - 0.7 * uWet * puddle;
+        float frost = uSnow * smoothstep(0.25, 0.85, m2.g * 0.6 + m3.b * 0.3 + abs(u) / hw * 0.45);
+        col = mix(col, vec3(0.78, 0.82, 0.88), frost);
+        rough = mix(rough, 0.05, uGloss * (1.0 - frost));
+        rough = mix(rough, 0.7, frost);
         diffuseColor.rgb *= col * mix(0.72, 1.08, n.z);
-        gRough = clamp(rough, 0.3, 1.0);
+        gRough = clamp(rough, uWet > 0.0 || uGloss > 0.0 ? 0.04 : 0.3, 1.0);
         gSlope = vec4(n.xy, 0.0, bump * (1.0 - tar * 0.8));
       }
     `,
+    lookUniforms(look),
   );
   return mat;
 }
@@ -139,8 +180,8 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
     mat,
     tex,
     'sol-bas-cote',
-    ['attribute vec4 aVerge;\nvarying vec4 vVerge;', 'vVerge = aVerge;'],
-    'varying vec4 vVerge;',
+    ['attribute vec4 aVerge;\nattribute vec4 aTint;\nvarying vec4 vVerge;\nvarying vec4 vTint;', 'vVerge = aVerge;\nvTint = aTint;'],
+    'varying vec4 vVerge;\nvarying vec4 vTint;',
     /* glsl */ `
       {
         vec4 m1 = texture2D(tMacro, vXZ / 97.0);
@@ -176,7 +217,14 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
           rough = mix(rough, gr.a, wS);
           bump = mix(bump, 1.0, wS);
         }
-        diffuseColor.rgb *= col * mix(0.6, 1.1, n.z) * vVerge.w;
+        // Autre matière posée par la piste (sable, boue, neige) : couleur prémultipliée (rgb) et part (a),
+        // un peu irrégulière pour que le grain du sol d'origine perce par endroits.
+        float part = vTint.a * clamp(0.8 + (m2.g - 0.5) * 0.6 + n.z * 0.2, 0.0, 1.0);
+        vec3 tc = vTint.rgb / max(vTint.a, 1e-3);
+        float lum = dot(col, vec3(0.3, 0.59, 0.11));
+        col = mix(col, tc * mix(lum / 0.2, 1.0, 0.6), part);
+        rough = mix(rough, 0.8, part);
+        diffuseColor.rgb *= col * mix(0.6, 1.1, n.z) * mix(vVerge.w, 1.0, part * 0.5);
         gRough = rough;
         gSlope = vec4(n.xy, 0.0, bump);
       }
@@ -190,7 +238,7 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
  * demi-largeur), aLine = (trajectoire, passages). Deux ornières tassées et sombres suivent la
  * trajectoire ; les graviers roulés s'accumulent au milieu et en bourrelet sur les bords.
  */
-export function dirtRoadMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
+export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE.MeshStandardMaterial {
   const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0 });
   patch(
     mat,
@@ -200,6 +248,7 @@ export function dirtRoadMaterial(tex: GroundTextures): THREE.MeshStandardMateria
     /* glsl */ `
       varying vec4 vRoad;
       varying vec2 vLine;
+      ${LOOK}
     `,
     /* glsl */ `
       {
@@ -224,11 +273,22 @@ export function dirtRoadMaterial(tex: GroundTextures): THREE.MeshStandardMateria
         col = mix(col, col * vec3(1.18, 1.1, 0.98), smoothstep(0.55, 0.85, m1.a) * (1.0 - ruts));
         vec3 n = mix(nD, nG, g);
         float rough = mix(dirt.a, grav.a, g) * (1.0 - ruts * 0.1);
+        // Matière (gravier, boue, sable, neige) : couleur, eau dans les ornières, neige tassée.
+        col = recolor(col * uTint, uColor);
+        float wet = uWet * (0.6 + 0.4 * ruts);
+        col *= 1.0 - 0.4 * wet;
+        rough = mix(rough, 0.25, wet * ruts);
+        // Neige : blanche entre les traces, tassée et grise dans les ornières, terre qui perce.
+        float cover = uSnow * clamp(1.0 - ruts * 0.45 + (m2.g - 0.5) * 0.3, 0.0, 1.0);
+        vec3 snowCol = mix(vec3(0.9, 0.92, 0.96), vec3(0.66, 0.68, 0.72), ruts) * (0.92 + m1.r * 0.12);
+        col = mix(col, snowCol, cover);
+        rough = mix(rough, mix(0.75, 0.45, ruts), cover);
         diffuseColor.rgb *= col * mix(0.68, 1.08, n.z);
-        gRough = clamp(rough, 0.55, 1.0);
-        gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts));
+        gRough = clamp(rough, uWet > 0.0 || uSnow > 0.0 ? 0.2 : 0.55, 1.0);
+        gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts) * (1.0 - 0.6 * cover));
       }
     `,
+    lookUniforms(look),
   );
   return mat;
 }

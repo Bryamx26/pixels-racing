@@ -98,8 +98,9 @@ export class Tyre {
    * @param alpha dérive (tan de l'angle, + = la roue glisse vers sa droite)
    * @param grip adhérence de la surface
    * @param peakScale élargissement du pic (sol meuble)
+   * @param lateral adhérence de la surface en travers (par défaut = grip) : ellipse d'adhérence
    */
-  forces(fz: number, kappa: number, alpha: number, grip: number, out: TyreForces, peakScale = 1): TyreForces {
+  forces(fz: number, kappa: number, alpha: number, grip: number, out: TyreForces, peakScale = 1, lateral = grip): TyreForces {
     if (fz <= 0) {
       out.fx = out.fy = out.mz = out.slip = 0;
       return out;
@@ -117,7 +118,7 @@ export class Tyre {
     const f = D * this.shape(s);
     out.fx = (f * sx) / s;
     // La roue glisse vers la droite : le sol la pousse vers la gauche.
-    out.fy = (-f * sy) / s;
+    out.fy = ((-f * sy) / s) * (grip > 0 ? lateral / grip : 1);
     // Chasse pneumatique : l'aire de contact s'allonge avec la charge (√Fz) ; elle s'effondre à
     // l'approche de la limite, car l'arrière du contact glisse déjà. C'est ce qui allège le volant
     // AVANT que la force latérale ne chute.

@@ -5,19 +5,11 @@
  * l'utilisent tous les deux.
  */
 import { circuitRelief } from '../physics/relief';
-import { Ground, Surface, type Wall } from '../physics/ground';
+import { Ground, Surface, surfaceId, type Post, type SurfaceId, type Wall } from '../physics/ground';
+import { defaultRoad, featureHeight, inZone, toTrackData, type CircuitDef, type PropKind, type TrackData } from './trackData';
+import { TROIS_VALLEES } from './stages/troisVallees';
 
-/** Point de contrôle : x, z (plan), y (altitude), puis largeur de dégagement extérieur facultative. */
-type Ctrl = [number, number, number, number?];
-
-export interface CircuitDef {
-  name: string;
-  points: Ctrl[];
-  /** Demi-largeur de la chaussée (m). */
-  halfWidth: number;
-  /** Spéciale de rallye : route en terre, accotements meubles, ni vibreurs ni bacs à graviers. */
-  rally?: boolean;
-}
+export type { CircuitDef } from './trackData';
 
 /**
  * « Val d'Orage » : ~3,1 km, 40 m de dénivelé, grande ligne droite, épingle en descente,
@@ -79,7 +71,7 @@ export const CRETES: CircuitDef = {
   ],
 };
 
-export const CIRCUITS = { valdorage: VAL_DORAGE, cretes: CRETES } as const;
+export const CIRCUITS = { valdorage: VAL_DORAGE, cretes: CRETES, vallees: TROIS_VALLEES } as const;
 export type CircuitId = keyof typeof CIRCUITS;
 
 export interface Sample {
@@ -102,14 +94,58 @@ export interface Sample {
   runR: number;
   gravelL: boolean;
   gravelR: boolean;
+  /** Demi-largeur de la chaussée (m) à cet endroit. */
+  hw: number;
+  /** Matière de la chaussée, et des bas-côtés si une zone la change (−1 = herbe ou graviers d'origine). */
+  road: SurfaceId;
+  verge: SurfaceId;
+  /** Position en unités de nœud (voir trackData.ts). */
+  p: number;
 }
+
+/** Obstacle ou décor placé (coordonnées du monde). */
+export interface PlacedProp {
+  kind: PropKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Cap de la piste à cet endroit (rad, autour de y) et taille (m). */
+  heading: number;
+  size: number;
+  solid: boolean;
+}
+
+/** Description normalisée de la piste, pour le reste du jeu. */
+export interface CircuitInfo {
+  name: string;
+  /** Demi-largeur par défaut de la chaussée (m) ; la largeur réelle est `Sample.hw`. */
+  halfWidth: number;
+  /** Spéciale de rallye : route bombée, accotements meubles, ni vibreurs ni bacs à graviers. */
+  rally: boolean;
+}
+
+const PROP_SIZE: Record<PropKind, number> = { rock: 1.1, hay: 0.9, cone: 0.35, log: 0.5, sign: 0.6 };
+const PROP_SOLID: Record<PropKind, boolean> = { rock: true, hay: true, cone: false, log: true, sign: false };
 
 export const KERB_W = 1.3;
 export const STEP = 2;
 
 /** Catmull-Rom centripète fermée sur les points de contrôle. */
-function spline(points: Ctrl[], perSeg: number): { x: number; y: number; z: number; run: number }[] {
-  const out: { x: number; y: number; z: number; run: number }[] = [];
+type Ctrl = [number, number, number, number?];
+interface RawPt {
+  x: number;
+  y: number;
+  z: number;
+  run: number;
+  /** Position en unités de nœud, demi-largeur, dévers imposé (rad) et poids de ce dévers (0..1). */
+  p: number;
+  hw: number;
+  bank: number;
+  bankW: number;
+}
+
+function spline(points: Ctrl[], perSeg: number, width: (i: number) => number, bank: (i: number) => number | undefined): RawPt[] {
+  const out: RawPt[] = [];
   const n = points.length;
   const P = (i: number) => points[((i % n) + n) % n];
   for (let i = 0; i < n; i++) {
@@ -126,14 +162,21 @@ function spline(points: Ctrl[], perSeg: number): { x: number; y: number; z: numb
       });
       const u = k / perSeg;
       const run = (p1[3] ?? 8) * (1 - u) + (p2[3] ?? 8) * u;
-      out.push({ x: v[0], z: v[1], y: v[2], run });
+      const ba = bank(i), bb = bank(i + 1);
+      const bv = ba === undefined ? bb ?? 0 : bb === undefined ? ba : ba * (1 - u) + bb * u;
+      const bw = (ba === undefined ? 0 : 1 - u) + (bb === undefined ? 0 : u);
+      out.push({ x: v[0], z: v[1], y: v[2], run, p: i + u, hw: width(i) * (1 - u) + width(i + 1) * u, bank: bv, bankW: bw });
     }
   }
   return out;
 }
 
 export class Circuit {
-  readonly def: CircuitDef;
+  readonly def: CircuitInfo;
+  /** La piste telle qu'enregistrée (format éditeur). */
+  readonly data: TrackData;
+  /** Obstacles et décors posés. */
+  readonly props: PlacedProp[] = [];
   readonly samples: Sample[] = [];
   readonly length: number;
   readonly ground: Ground;
@@ -146,10 +189,26 @@ export class Circuit {
   /** Emprise du terrain. */
   readonly bounds: { x0: number; z0: number; x1: number; z1: number };
 
-  constructor(def: CircuitDef) {
+  constructor(source: TrackData | CircuitDef) {
+    const data = toTrackData(source);
+    this.data = data;
+    const def: CircuitInfo = { name: data.name, halfWidth: data.halfWidth, rally: data.style === 'rally' };
     this.def = def;
+    const nodes = data.nodes, NN = nodes.length;
+    const node = (i: number) => nodes[((i % NN) + NN) % NN];
+    const ctrl: Ctrl[] = nodes.map((p) => (p.run === undefined ? [p.x, p.z, p.y] : [p.x, p.z, p.y, p.run]));
+    const varWidth = nodes.some((p) => p.width !== undefined);
+    const anyBank = nodes.some((p) => p.bank !== undefined);
     // 1. Ligne centrale ré-échantillonnée tous les STEP mètres.
-    const raw = spline(def.points, 60);
+    const raw = spline(
+      ctrl,
+      60,
+      (i) => node(i).width ?? data.halfWidth,
+      (i) => {
+        const b = node(i).bank;
+        return b === undefined ? undefined : (b * Math.PI) / 180;
+      },
+    );
     const cum = [0];
     for (let i = 1; i <= raw.length; i++) {
       const a = raw[i - 1], b = raw[i % raw.length];
@@ -159,16 +218,38 @@ export class Circuit {
     const n = Math.round(total / STEP);
     this.length = total;
     let j = 0;
-    const pts: { x: number; y: number; z: number; run: number; s: number }[] = [];
+    const pts: { x: number; y: number; z: number; run: number; s: number; p: number; hw: number; bank: number; bankW: number }[] = [];
     for (let i = 0; i < n; i++) {
       const s = (i * total) / n;
       while (cum[j + 1] < s) j++;
       const a = raw[j], b = raw[(j + 1) % raw.length];
       const u = (s - cum[j]) / (cum[j + 1] - cum[j]);
-      pts.push({ x: a.x + (b.x - a.x) * u, y: a.y + (b.y - a.y) * u, z: a.z + (b.z - a.z) * u, run: a.run + (b.run - a.run) * u, s });
+      const pb = j + 1 === raw.length ? NN : b.p;
+      const L = (x: number, y: number) => x + (y - x) * u;
+      pts.push({ x: L(a.x, b.x), y: L(a.y, b.y), z: L(a.z, b.z), run: L(a.run, b.run), s, p: L(a.p, pb), hw: L(a.hw, b.hw), bank: L(a.bank, b.bank), bankW: L(a.bankW, b.bankW) });
     }
-    // Altitude lissée (pas de marche d'escalier).
+    // Position (unités de nœud) → abscisse (m).
+    this.posS = (pos: number) => {
+      const q = ((pos % NN) + NN) % NN;
+      let k = 0;
+      while (k + 1 < pts.length && pts[k + 1].p <= q) k++;
+      const a = pts[k], b = pts[(k + 1) % pts.length];
+      const pb = k + 1 === pts.length ? NN : b.p, sb = k + 1 === pts.length ? total : b.s;
+      return a.s + ((sb - a.s) * (q - a.p)) / Math.max(1e-9, pb - a.p);
+    };
+    // Altitude lissée (pas de marche d'escalier), puis reliefs locaux (bosses, sauts), gardés nets.
     const ys = smooth(pts.map((p) => p.y), 12);
+    for (const f of data.features ?? []) {
+      const sf = this.posS(f.at);
+      for (let i = 0; i < pts.length; i++) {
+        let d = pts[i].s - sf;
+        if (d > total / 2) d -= total;
+        else if (d < -total / 2) d += total;
+        ys[i] += featureHeight(f, d);
+      }
+    }
+    // Largeur de la chaussée, qui varie doucement d'un nœud à l'autre.
+    const hws = varWidth ? smooth(pts.map((p) => p.hw), 10) : pts.map(() => data.halfWidth);
     // 2. Directions, courbure, dévers.
     const N = pts.length;
     const at = (i: number) => pts[((i % N) + N) % N];
@@ -184,7 +265,17 @@ export class Circuit {
       return d / (2 * STEP);
     });
     const curv = smooth(curvRaw, 6);
-    const bank = smooth(curv.map((c) => clampN(c * 1.6, -0.06, 0.06)), 20);
+    let bank = smooth(curv.map((c) => clampN(c * 1.6, -0.06, 0.06)), 20);
+    // Dévers imposés par les nœuds (virage relevé, dévers inversé), raccordés au dévers naturel.
+    if (anyBank) bank = smooth(bank.map((b, i) => b * (1 - pts[i].bankW) + pts[i].bank * pts[i].bankW), 6);
+    // Matières : chaussée par défaut, puis zones (dans l'ordre : la dernière l'emporte).
+    const road0 = defaultRoad(data);
+    const zones = (data.zones ?? []).map((z) => ({ z, id: surfaceId(z.surface) }));
+    const matter = (p: number) => {
+      let road = road0, verge = -1;
+      for (const { z, id } of zones) if (inZone(z, p)) z.part === 'verge' ? (verge = id) : (road = id);
+      return { road, verge };
+    };
     for (let i = 0; i < N; i++) {
       const p = pts[i];
       const h = heads[i];
@@ -211,6 +302,9 @@ export class Circuit {
         runR: def.rally ? run : c > 0 ? run : Math.max(5, run * 0.45),
         gravelL: !def.rally && c < -1 / 220,
         gravelR: !def.rally && c > 1 / 220,
+        hw: hws[i],
+        p: p.p,
+        ...matter(p.p),
       });
     }
     // Le dégagement varie doucement.
@@ -225,11 +319,10 @@ export class Circuit {
         const m = (((i + k) % N) + N) % N;
         const c = this.samples[m].curv;
         const cr = Math.max(Math.abs(c), Math.abs(curvRaw[m]));
-        if (left ? c < 0 : c > 0) lim = Math.min(lim, 0.7 / cr - hw - KERB_W);
+        if (left ? c < 0 : c > 0) lim = Math.min(lim, 0.7 / cr - this.samples[i].hw - KERB_W);
       }
       return lim;
     };
-    const hw = def.halfWidth;
     const limL = this.samples.map((_, i) => inner(i, true));
     const limR = this.samples.map((_, i) => inner(i, false));
     const cl = smooth(rl.map((v, i) => Math.min(v, limL[i])), 6);
@@ -250,7 +343,7 @@ export class Circuit {
     const walls: Wall[] = [];
     for (let i = 0; i < N; i++) {
       const a = this.samples[i], b = this.samples[(i + 1) % N];
-      const cols = (s: Sample) => this.profile(s, hw);
+      const cols = (s: Sample) => this.profile(s);
       const ca = cols(a), cb = cols(b);
       for (let k = 0; k < ca.length - 1; k++) {
         const pa0 = this.lateral(a, ca[k].u, ca[k].h), pa1 = this.lateral(a, ca[k + 1].u, ca[k + 1].h);
@@ -281,59 +374,80 @@ export class Circuit {
     const M = 450;
     this.bounds = { x0: x0 - M, z0: z0 - M, x1: x1 + M, z1: z1 + M };
     this.buildTerrain();
-    this.ground = new Ground(this.tris, this.surfaces, walls);
+    // 5. Obstacles et décors.
+    const posts: Post[] = [];
+    for (const pr of data.props ?? []) {
+      const sp = this.posS(pr.at), f = (sp / total) * N, i = Math.floor(f) % N, k = f - Math.floor(f);
+      const A = this.samples[i], B = this.samples[(i + 1) % N];
+      const pa = this.lateral(A, pr.offset), pb = this.lateral(B, pr.offset);
+      const size = pr.size ?? PROP_SIZE[pr.kind], solid = pr.solid ?? PROP_SOLID[pr.kind];
+      const x = pa.x + (pb.x - pa.x) * k, z = pa.z + (pb.z - pa.z) * k;
+      const y = pa.y + (pb.y - pa.y) * k;
+      this.props.push({ kind: pr.kind, x, y, z, heading: -Math.atan2(A.tz, A.tx), size, solid });
+      if (solid) posts.push({ x, z, r: pr.kind === 'log' ? size * 0.9 : size * 0.85, y0: y - 0.5, y1: y + size * (pr.kind === 'rock' ? 1.1 : 1.4) });
+    }
+    this.ground = new Ground(this.tris, this.surfaces, walls, posts);
     this.ground.relief = circuitRelief;
   }
 
   /** Profil en travers : bords des bandes (u, m depuis le centre ; h, hauteur relative ; surface à droite du bord). */
-  profile(s: Sample, hw = this.def.halfWidth): { u: number; h: number; surf: Surface }[] {
+  profile(s: Sample, hw = s.hw): { u: number; h: number; surf: SurfaceId }[] {
+    const R = s.road;
     if (this.def.rally) {
-      // Route en terre bombée, accotements de terre meuble plus bas, fossé herbeux, talus.
-      const outL = hw + KERB_W + s.runL, outR = hw + KERB_W + s.runR, K = KERB_W, D = Surface.Dirt;
+      // Route bombée, accotements meubles plus bas, fossé, talus.
+      const outL = hw + KERB_W + s.runL, outR = hw + KERB_W + s.runR, K = KERB_W;
+      const wintry = R === Surface.Snow || R === Surface.Ice;
+      const G = s.verge >= 0 ? s.verge : wintry ? Surface.Snow : Surface.Grass;
+      // Accotement : de la terre, ou la matière de la route si elle est elle-même meuble.
+      const D = s.verge >= 0 ? s.verge : wintry ? Surface.Snow : R === Surface.Mud || R === Surface.Sand ? R : Surface.Dirt;
       return [
-        { u: -outL, h: 0.1, surf: Surface.Grass },
-        { u: -hw - K - 0.9, h: -0.22, surf: Surface.Grass },
+        { u: -outL, h: 0.1, surf: G },
+        { u: -hw - K - 0.9, h: -0.22, surf: G },
         { u: -hw - K, h: -0.08, surf: D },
         { u: -hw - K / 2, h: -0.04, surf: D },
-        { u: -hw, h: 0, surf: D },
-        { u: 0, h: 0.05, surf: D },
+        { u: -hw, h: 0, surf: R },
+        { u: 0, h: 0.05, surf: R },
         { u: hw, h: 0, surf: D },
         { u: hw + K / 2, h: -0.04, surf: D },
-        { u: hw + K, h: -0.08, surf: Surface.Grass },
-        { u: hw + K + 0.9, h: -0.22, surf: Surface.Grass },
-        { u: outR, h: 0.1, surf: Surface.Grass },
+        { u: hw + K, h: -0.08, surf: G },
+        { u: hw + K + 0.9, h: -0.22, surf: G },
+        { u: outR, h: 0.1, surf: G },
       ];
     }
     const outL = hw + KERB_W + s.runL, outR = hw + KERB_W + s.runR;
     const K = KERB_W;
-    const edge = (gravel: boolean) => (gravel ? Surface.Gravel : Surface.Grass);
-    const kerb = (on: boolean) => (on ? Surface.Kerb : Surface.Grass);
+    const G = s.verge >= 0 ? s.verge : Surface.Grass;
+    const edge = (gravel: boolean) => (gravel ? Surface.Gravel : G);
+    const kerb = (on: boolean) => (on ? Surface.Kerb : G);
     // Le vibreur est bombé (5 cm) ; l'herbe et les graviers sont un peu plus bas que la chaussée,
     // pour qu'on sente la sortie de piste.
     return [
       { u: -outL, h: -0.15, surf: edge(s.gravelL) },
-      { u: -hw - K - 0.8, h: -0.1, surf: Surface.Grass },
+      { u: -hw - K - 0.8, h: -0.1, surf: G },
       { u: -hw - K, h: s.kerbL ? 0 : -0.05, surf: kerb(s.kerbL) },
       { u: -hw - K / 2, h: s.kerbL ? 0.05 : -0.03, surf: kerb(s.kerbL) },
-      { u: -hw, h: 0, surf: Surface.Asphalt },
-      { u: 0, h: 0, surf: Surface.Asphalt },
+      { u: -hw, h: 0, surf: R },
+      { u: 0, h: 0, surf: R },
       { u: hw, h: 0, surf: kerb(s.kerbR) },
       { u: hw + K / 2, h: s.kerbR ? 0.05 : -0.03, surf: kerb(s.kerbR) },
-      { u: hw + K, h: s.kerbR ? 0 : -0.05, surf: Surface.Grass },
+      { u: hw + K, h: s.kerbR ? 0 : -0.05, surf: G },
       { u: hw + K + 0.8, h: -0.1, surf: edge(s.gravelR) },
-      { u: outR, h: -0.15, surf: Surface.Grass },
+      { u: outR, h: -0.15, surf: G },
     ];
   }
 
   /** Bombé de la chaussée (m au-dessus des bords) : seule la route en terre en a un. */
-  crown(u: number): number {
-    return this.def.rally ? 0.05 * Math.max(0, 1 - Math.abs(u) / this.def.halfWidth) : 0;
+  crown(u: number, hw = this.def.halfWidth): number {
+    return this.def.rally ? 0.05 * Math.max(0, 1 - Math.abs(u) / hw) : 0;
   }
+
+  /** Abscisse (m) d'une position en unités de nœud (voir trackData.ts). */
+  readonly posS: (pos: number) => number;
 
   /** Point à la distance latérale `u` (+ = droite) de l'échantillon, avec dévers. */
   lateral(s: Sample, u: number, h = 0): { x: number; y: number; z: number } {
     // Dévers limité à la chaussée et aux vibreurs ; au-delà, le terrain reste à plat.
-    const ub = Math.max(-this.def.halfWidth - KERB_W, Math.min(this.def.halfWidth + KERB_W, u));
+    const ub = Math.max(-s.hw - KERB_W, Math.min(s.hw + KERB_W, u));
     return { x: s.x + s.rx * u, y: s.y - Math.tan(s.bank) * ub + h, z: s.z + s.rz * u };
   }
 
@@ -342,25 +456,28 @@ export class Circuit {
     const C = 12;
     const nx = Math.ceil((x1 - x0) / C), nz = Math.ceil((z1 - z0) / C);
     const H: number[] = [];
+    const near = new Int32Array((nx + 1) * (nz + 1));
     // Distance à la piste et altitude de la piste la plus proche, par recherche locale.
     for (let j = 0; j <= nz; j++)
       for (let i = 0; i <= nx; i++) {
         const x = x0 + i * C, z = z0 + j * C;
-        let best = Infinity, by = 0, bw = 0;
+        let best = Infinity, by = 0, bw = 0, bi = 0;
         for (let k = 0; k < this.samples.length; k += 2) {
           const s = this.samples[k];
           const d = (s.x - x) ** 2 + (s.z - z) ** 2;
           if (d < best) {
             best = d;
+            bi = k;
             by = s.y;
             const side = (x - s.x) * s.rx + (z - s.z) * s.rz;
-            bw = this.def.halfWidth + KERB_W + (side < 0 ? s.runL : s.runR);
+            bw = s.hw + KERB_W + (side < 0 ? s.runL : s.runR);
           }
         }
         const d = Math.sqrt(best);
         // Sous la piste et ses murs : un peu plus bas que la chaussée (jamais au-dessus).
         const free = clampN((d - bw - 14) / 90, 0, 1);
         const hills = 14 * noise(x * 0.004, z * 0.004) + 5 * noise(x * 0.013 + 7, z * 0.013 - 3) + 10;
+        near[H.length] = bi;
         H.push(by - 0.6 + free * free * (3 - 2 * free) * hills);
       }
     const at = (i: number, j: number) => ({ x: x0 + i * C, y: H[j * (nx + 1) + i], z: z0 + j * C });
@@ -370,10 +487,11 @@ export class Circuit {
         this.tris.push(a.x, a.y, a.z, c.x, c.y, c.z, b.x, b.y, b.z, b.x, b.y, b.z, c.x, c.y, c.z, d.x, d.y, d.z);
         this.surfaces.push(Surface.Grass, Surface.Grass);
       }
-    this.terrain = { nx, nz, C, H };
+    this.terrain = { nx, nz, C, H, near };
   }
 
-  terrain!: { nx: number; nz: number; C: number; H: number[] };
+  /** Grille du terrain : hauteurs, et échantillon de piste le plus proche de chaque sommet. */
+  terrain!: { nx: number; nz: number; C: number; H: number[]; near: Int32Array };
 
   /** Échantillon le plus proche d'un point, en partant d'un indice connu (suivi de la voiture). */
   nearest(x: number, z: number, hint = -1): number {

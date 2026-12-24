@@ -2,6 +2,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { roadWear } from '../physics/relief';
+import { Surface } from '../physics/ground';
 import { Circuit, KERB_W } from '../track/circuit';
 import { seeded } from './noise';
 import { foliageTexture } from './textures';
@@ -85,7 +86,7 @@ export function treeSpots(c: Circuit, count: number): TreeSpot[] {
     const s = c.samples[c.nearest(x, z, -1)];
     const side = (x - s.x) * s.rx + (z - s.z) * s.rz;
     const d = Math.hypot(x - s.x, z - s.z);
-    const lim = c.def.halfWidth + KERB_W + (side < 0 ? s.runL : s.runR) + (c.def.rally ? 2.5 : 7);
+    const lim = s.hw + KERB_W + (side < 0 ? s.runL : s.runR) + (c.def.rally ? 2.5 : 7);
     if (d < lim) continue;
     // Tribune et stands, le long de la ligne droite de départ.
     if (!c.def.rally && z > -45 && z < 45 && x > -330 && x < 200 && d < 46) continue;
@@ -179,7 +180,9 @@ export class GrassTufts {
       const right = rnd() < 0.5, gravel = right ? s.gravelR : s.gravelL, kerb = right ? s.kerbR : s.kerbL, run = right ? s.runR : s.runL;
       // Dense au ras de la piste, clairsemé ensuite ; rien dans les graviers.
       const d = (kerb ? KERB_W + 0.05 : 0.12) + rnd() ** 1.6 * (gravel ? 0.75 : Math.min(9, KERB_W + run));
-      const prof = c.profile(s), u = (c.def.halfWidth + d) * (right ? 1 : -1);
+      // Pas d'herbe sur des bas-côtés d'une autre matière (neige, sable, boue).
+      if (s.verge >= 0 || s.road === Surface.Snow || s.road === Surface.Ice) continue;
+      const prof = c.profile(s), u = (s.hw + d) * (right ? 1 : -1);
       let h = 0;
       for (let k = 0; k < prof.length - 1; k++) if (u >= prof[k].u && u <= prof[k + 1].u) h = prof[k].h + ((prof[k + 1].h - prof[k].h) * (u - prof[k].u)) / (prof[k + 1].u - prof[k].u);
       const pt = c.lateral(s, u, h), along = (rnd() - 0.5) * 2;

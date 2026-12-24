@@ -41,9 +41,9 @@ Tout tourne à **1000 pas par seconde**, en unités réelles (mètres, kilogramm
 | Moteur | V8 biturbo : courbe de couple, temps de réponse du turbo, frein moteur, ralenti régulé, rupteur, **calage** et démarreur |
 | Transmission | Embrayage à friction (point de patinage), boîte 6 rapports **automatique, séquentielle ou en H**, différentiels autobloquants, 4 roues motrices ou propulsion |
 | Carrosserie | ~50 nœuds reliés par des poutres (à la manière de BeamNG) : la tôle plie au-delà de sa limite élastique, les zones d'écrasement absorbent l'énergie, l'avant enfoncé abîme le moteur, un choc près d'une roue fausse le parallélisme |
-| Sol | Asphalte, vibreurs, herbe, graviers : adhérence, résistance et micro-relief différents (bosses, zones usées) |
+| Sol | 13 surfaces (voir plus bas) : adhérence en long et en travers, freinage, aquaplanage, résistance au roulement, enfoncement, souplesse du sol et micro-relief propres à chacune |
 
-Mesures des tests (`npm test`) : 0-100 km/h en 3,9 s, 0-200 en 11,1 s, 334 km/h en pointe, freinage 100-0 en
+Mesures des tests (`npm test`) : 0-100 km/h en 4,0 s, 0-200 en 11,4 s, 329 km/h en pointe, freinage 100-0 en
 37 m avec ABS, 0,95 g en virage, choc frontal à 60 km/h = 62 cm d'écrasement sans rebond.
 
 ## Le circuit (src/track)
@@ -52,6 +52,65 @@ Val d'Orage : 2,9 km, 32 m de dénivelé, grande ligne droite, épingle en desce
 montée, bosse, chicane. La chaussée, les vibreurs, les dégagements, les murs et le terrain
 sont tous générés depuis une ligne centrale (`VAL_DORAGE` dans `circuit.ts`) : ajouter un
 circuit = ajouter une liste de points.
+
+## Surfaces et pistes avec relief
+
+### Les surfaces (`src/physics/ground.ts`)
+
+Chaque surface est une ligne de la table `SURFACES` ; le moteur physique ne connaît aucune
+surface par son nom. Une nouvelle surface s'ajoute avec `registerSurface({...})`, sans toucher à
+la physique.
+
+| Propriété | Effet |
+| --- | --- |
+| `grip`, `lateral` | adhérence en accélération et en virage (ellipse d'adhérence du pneu) |
+| `brake` | adhérence au freinage roue bloquée (bourrelet de gravier ou de neige devant le pneu) |
+| `peakScale` | sol meuble : le pneu glisse progressivement au lieu de décrocher net |
+| `water` | film d'eau : l'adhérence baisse avec le carré de la vitesse (aquaplanage) |
+| `rolling`, `drag` | résistance au roulement et enfoncement (boue, sable, bac à graviers) |
+| `stiffness`, `sink` | sol mou : il se tasse sous le pneu (en série avec lui) et la voiture roule plus bas |
+| `loose` | part de l'avantage des pneus terre conservée sur cette surface |
+| `relief` | micro-relief (couches de bruit : longueur d'onde, amplitude) : c'est lui qui fait vibrer la suspension et le volant |
+| `ffb` | réglages du retour de force pour cette surface (gain des vibrations physiques, grain artificiel coupé par défaut) |
+| `look` | rendu : matériau de base, couleur, eau, neige, brillance |
+
+Surfaces livrées : asphalte, asphalte mouillé, asphalte gravillonné (route mixte), béton, vibreur,
+herbe, bac à graviers, gravier, terre, boue, sable, neige, glace. Mesures des tests
+(`tests/terrain.ts`, Tempête avec ABS, 80-0 km/h) : asphalte 23 m, gravillons 28 m, mouillé 32 m,
+gravier 36 m, neige 61 m, glace 211 m.
+
+### Le format de piste (`src/track/trackData.ts`)
+
+Une piste est un objet JSON (`TrackData`) : nœuds du tracé (position, altitude, largeur,
+dégagement, dévers imposé), matière de la chaussée, zones d'autres matières (chaussée ou
+bas-côtés), reliefs (`bump`, `dip`, `crest`, `compression`, `jump`, `waves`) et obstacles
+(`rock`, `hay`, `cone`, `log`, `sign` ; les rochers, bottes et troncs sont solides). Les positions le long
+de la piste sont en « unités de nœud » (4,5 = entre le nœud 4 et le nœud 5) : quand on déplace
+un nœud, ce qui est posé autour suit. `validateTrack`, `serializeTrack`, `parseTrack` et les
+fonctions d'édition (`insertNode`, `removeNode`, `updateNode`, `addZone`, `addFeature`,
+`addProp`) sont prêtes pour un éditeur. L'ancienne description par liste de points reste
+acceptée : le Val d'Orage et les Crêtes donnent exactement la même géométrie qu'avant.
+
+Les reliefs sont de la vraie géométrie : ils passent dans les triangles du sol, donc dans les
+roues, la suspension et le volant. Mesures sur la piste d'essai (Rafale) : un tremplin de 1,6 m
+ne décolle pas la voiture à 30 km/h, la laisse 1,0 s en l'air à 70 km/h et 1,4 s à 100 km/h, et
+la réception écrase la suspension jusqu'à la butée ; une compression de 1,8 m comprime la
+suspension de 16 cm à 40 km/h et de 22 cm à 90 km/h.
+
+### Spéciale des Trois Vallées (`src/track/stages/troisVallees.ts`)
+
+La piste de démonstration, écrite entièrement dans ce format : 4,1 km, 60 m de dénivelé.
+Asphalte de la vallée, épingle relevée sur un pont mouillé, route gravillonnée puis gravier en
+montée (crête, tôle ondulée, saut), col enneigé avec une plaque de glace et un dévers inversé,
+descente vers une compression et un second saut, terre et boue en forêt, lit de rivière ensablé.
+Le copilote annonce aussi les sauts, crêtes, compressions et les passages sur une matière plus
+glissante. Circuits → **Trois Vallées** (en Rafale R5).
+
+![Trois Vallées](docs/terrain-trois-vallees.jpg)
+![Pont mouillé](docs/terrain-pont-mouille.jpg)
+![Col et glace](docs/terrain-col-glace.jpg)
+![Boue](docs/terrain-boue.jpg)
+![Sable](docs/terrain-sable.jpg)
 
 ## Mode rallye
 

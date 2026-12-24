@@ -70,7 +70,7 @@ const shots = new LightShots(scene, car, view, circuit);
 
 // --- Copilote (spéciales de rallye) -------------------------------------------------------------
 let noteTimer = 0;
-const coDriver = stage.rally
+const coDriver = circuit.def.rally
   ? new CoDriver(circuit, (text) => {
       const el = $('paceNote');
       el.textContent = text;
@@ -120,8 +120,8 @@ function timeLap(dt: number): void {
   if (done.best) {
     saveBest(bestKey, lap.bestLap!);
     hud.setBest(lap.bestLap!.speed);
-    hud.toast(`${stage.rally ? 'Arrivée, meilleur temps' : 'Meilleur tour'}, ${formatTime(done.t)}`, 3);
-  } else hud.toast(stage.rally ? `Arrivée, ${formatTime(done.t)}` : formatTime(done.t), 2.5);
+    hud.toast(`${circuit.def.rally ? 'Arrivée, meilleur temps' : 'Meilleur tour'}, ${formatTime(done.t)}`, 3);
+  } else hud.toast(circuit.def.rally ? `Arrivée, ${formatTime(done.t)}` : formatTime(done.t), 2.5);
 }
 
 // --- Placement --------------------------------------------------------------------------------
@@ -132,7 +132,7 @@ function place(i: number, side: number): void {
 }
 function toGrid(): void {
   // Spéciale : départ arrêté au milieu de la piste, juste avant la ligne.
-  if (stage.rally) place(N - 4, 0);
+  if (circuit.def.rally) place(N - 4, 0);
   else place(N - 6, -2.6);
   coDriver?.reset(0);
   car.repair();
@@ -141,7 +141,7 @@ function toGrid(): void {
 }
 /** Accueil : la voiture attend au bord de la piste, dans une ligne droite boisée. */
 function toShowcase(): void {
-  place(stage.rally ? 120 : 1090, stage.rally ? 1.2 : 1.5);
+  place(circuit.def.rally ? 120 : 1090, circuit.def.rally ? 1.2 : 1.5);
   car.repair();
 }
 /** Remise en piste au plus près (touche R). */

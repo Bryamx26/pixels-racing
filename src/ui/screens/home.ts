@@ -77,7 +77,7 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
       for (const e of $$('#home > :not(#exitAsk)')) e.inert = false;
       $('playTrack').textContent = `${circuit.def.name}, ${game.def.name}`;
       $('homeCar').textContent = game.def.name;
-      $('rallyInfo').textContent = circuit.def.rally ? 'Spéciale des Crêtes, prête' : 'Spéciale des Crêtes, Rafale R5';
+      $('rallyInfo').textContent = circuit.def.rally ? `${circuit.def.name}, prête` : 'Spéciale des Crêtes, Rafale R5';
       $('homeLight').textContent = LIGHTS.find((l) => l.id === settings.ambiance)!.name;
       const go = $<HTMLButtonElement>('continue');
       go.disabled = !game.paused();
