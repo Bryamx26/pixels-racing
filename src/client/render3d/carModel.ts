@@ -1,5 +1,12 @@
 import * as THREE from 'three';
+import { CAR_LENGTH } from '../../shared/constants';
 import { CARS } from '../../shared/cars/roster';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createSportSedan, SPEC } from './vehicles/sportSedan';
+
+const touch = typeof matchMedia !== 'undefined' && matchMedia('(pointer: coarse)').matches;
+/** La berline réaliste est dessinée à la même taille que les autres voitures. */
+const CAR_SCALE_SEDAN = 0.96;
 
 /**
  * Voitures 3D « low poly » façon rallye : caisse et habitacle à facettes (ombrage plat),
@@ -89,251 +96,51 @@ function loft(ni: number, nj: number, at: (i: number, j: number) => { p: [number
   return g;
 }
 
-/** Tube lissé (sommets partagés, ombrage doux) : pour les modèles détaillés. */
-function loftSmooth(ni: number, nj: number, at: (i: number, j: number) => { p: [number, number, number]; c: THREE.Color }): THREE.BufferGeometry {
-  const pos: number[] = [];
-  const col: number[] = [];
-  for (let i = 0; i < ni; i++) {
-    for (let j = 0; j < nj; j++) {
-      const { p, c } = at(i, j);
-      pos.push(...p);
-      col.push(c.r, c.g, c.b);
-    }
-  }
-  const idx: number[] = [];
-  for (let i = 0; i < ni - 1; i++) {
-    for (let j = 0; j < nj; j++) {
-      const a = i * nj + j, b = i * nj + ((j + 1) % nj), c = (i + 1) * nj + j, d = (i + 1) * nj + ((j + 1) % nj);
-      idx.push(a, b, c, b, d, c);
-    }
-  }
-  // Bouchons : un sommet au centre de chaque extrémité.
-  for (const i of [0, ni - 1]) {
-    let cx = 0, cy = 0, cz = 0;
-    for (let j = 0; j < nj; j++) (cx += pos[(i * nj + j) * 3] / nj), (cy += pos[(i * nj + j) * 3 + 1] / nj), (cz += pos[(i * nj + j) * 3 + 2] / nj);
-    const k = pos.length / 3;
-    pos.push(cx, cy, cz);
-    col.push(col[i * nj * 3], col[i * nj * 3 + 1], col[i * nj * 3 + 2]);
-    for (let j = 0; j < nj; j++) {
-      const a = i * nj + j, b = i * nj + ((j + 1) % nj);
-      if (i === 0) idx.push(k, b, a);
-      else idx.push(k, a, b);
-    }
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  g.setIndex(idx);
-  g.computeVertexNormals();
-  return g;
-}
-
 /** Berline sportive détaillée (voiture n° 20, « Tempête »), d'après l'image envoyée par bryam. */
 export const GT_SEDAN_ID = 20;
 
+/** Échelle mètres → unités du jeu de la berline (elle mesure 4,97 m pour une voiture de 50). */
+const SEDAN_SCALE = (CAR_LENGTH * CAR_SCALE_SEDAN) / SPEC.length;
+
 /**
- * Grande berline sportive quatre portes : long capot plongeant, pare-brise incliné, toit qui
- * file vers un coffre court à becquet, large calandre noire, phares fins, feux effilés, ouïes
- * derrière les roues avant, diffuseur et quatre sorties d'échappement, jantes sombres à
- * branches fines et étriers dorés. Peinture bleue brillante (ombrage doux, reflets).
- * Nom et détails volontairement génériques : aucune marque ni logo.
+ * Berline réaliste (modèle modulaire de render3d/vehicles/sportSedan, en mètres) placée dans un
+ * rig du jeu : la caisse suspendue penche, les roues tournent et braquent, les feux stop et de
+ * recul s'allument. Nom et détails volontairement génériques : aucune marque ni logo.
  */
-function buildGtSedan(carId: number): CarRig {
+function sportSedanRig(carId: number, ghost: boolean): CarRig {
   const def = CARS[carId];
-  const main = new THREE.Color(def?.color ?? '#1f4fc8');
-  const dark = new THREE.Color('#121216');
-  const glass = new THREE.Color('#141c28');
-  const len = 54, half = len / 2, hw = 12.4, clearance = 2.2;
-  const zNose = 9, zBelt = 11, zTail = 11.4;
-  const cabRear = -16, cabFront = 9, roof = 17.8, ws = 10.5, rw = 9.5;
-  const wheelR = 5.1, wheelX = [half - 10, -half + 9.6];
-  const materials: THREE.Material[] = [];
-  const reg = <T extends THREE.Material>(m: T): T => (materials.push(m), m);
-  const paint = reg(new THREE.MeshPhongMaterial({ vertexColors: true, shininess: 90, specular: new THREE.Color('#9fb4d8') }));
-  const mat = (c: THREE.ColorRepresentation, shininess = 20) => reg(new THREE.MeshPhongMaterial({ color: c, shininess }));
+  const car = createSportSedan({ color: def?.color ?? 0x075be8, metallic: true, quality: touch ? 'medium' : 'high', lodDistances: [180, 600] });
+  car.group.scale.setScalar(SEDAN_SCALE);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
-  const model = new THREE.Group();
-  model.rotation.x = -Math.PI / 2;
-  body.add(model);
-
-  // Ailes un peu galbées au droit des roues, bouts arrondis vus de dessus.
-  const width = (x: number) => {
-    let w = hw;
-    for (const wx of wheelX) w += 0.55 * smooth(1 - Math.abs(x - wx) / (wheelR + 4));
-    const e = (Math.abs(x) - (half - 6)) / 6;
-    if (e > 0) w *= Math.sqrt(Math.max(0, 1 - Math.min(1, e) ** 2.6)) * 0.22 + 0.78 * (1 - 0.2 * e * e);
-    return w;
-  };
-  const topAt = (x: number) => {
-    let z: number;
-    if (x >= cabFront) z = zBelt + (zNose - zBelt) * smooth((x - cabFront) / (half - cabFront)) ** 1.3;
-    else if (x <= cabRear) z = zBelt + (zTail - zBelt) * smooth((cabRear - x) / (cabRear + half));
-    else z = zBelt;
-    const e = (Math.abs(x) - (half - 2.2)) / 2.2;
-    if (e > 0) z -= (1 - Math.sqrt(Math.max(0, 1 - e * e))) * 2.4;
-    return z;
-  };
-  const bottomAt = (x: number) => {
-    let z = clearance;
-    for (const wx of wheelX) {
-      const r = wheelR + 0.7, dx = x - wx;
-      if (Math.abs(dx) < r) z = Math.max(z, Math.min(wheelR + Math.sqrt(r * r - dx * dx) * 0.9, topAt(x) - 2.6));
-    }
-    return z;
-  };
-  const se = (c: number, n: number) => Math.sign(c) * Math.abs(c) ** (2 / n);
-  const NI = 64, NJ = 32;
-  model.add(
-    new THREE.Mesh(
-      loftSmooth(NI, NJ, (i, j) => {
-        const x = -half + (len * i) / (NI - 1);
-        const t = (j / NJ) * Math.PI * 2;
-        const w = width(x), top = topAt(x), bot = bottomAt(x);
-        const mid = (bot + top) / 2, hh = (top - bot) / 2;
-        const zr = se(Math.sin(t), 5);
-        const z = mid + hh * zr;
-        // Ligne de caisse marquée : flanc légèrement creusé sous l'épaule.
-        const y = w * se(Math.cos(t), 5) * (1 - 0.07 * Math.max(0, zr) - 0.03 * smooth(1 - Math.abs(zr - 0.1) / 0.3));
-        let c = main;
-        if (z < bot + 0.7) c = dark;
-        return { p: [x, y, z], c };
-      }),
-      paint,
-    ),
-  );
-
-  // Habitacle : pare-brise très incliné, lunette fuyante, vitres latérales cerclées de noir.
-  const roofAt = (x: number) => {
-    const up = Math.min(smooth((x - cabRear) / rw), smooth((cabFront - x) / ws));
-    return zBelt + (roof - zBelt) * Math.sqrt(up);
-  };
-  const CI = 40, CJ = 28;
-  model.add(
-    new THREE.Mesh(
-      loftSmooth(CI, CJ, (i, j) => {
-        const x = cabRear + ((cabFront - cabRear) * i) / (CI - 1);
-        const t = (j / CJ) * Math.PI * 2;
-        const zb = zBelt - 0.8, zt = Math.max(zb + 0.4, roofAt(x));
-        const zr = se(Math.sin(t), 6);
-        const z = (zb + zt) / 2 + ((zt - zb) / 2) * zr;
-        const rel = (z - zBelt) / (roof - zBelt);
-        const y = (hw - 1.2 - 2.4 * Math.max(0, rel)) * se(Math.cos(t), 6);
-        const sloped = x < cabRear + rw * 0.95 || x > cabFront - ws * 0.95;
-        const side = Math.abs(Math.cos(t)) > 0.55;
-        const top = Math.sin(t) > 0.82;
-        let c = glass;
-        // Pavillon peint, montants avant et arrière à la couleur de la caisse.
-        if (top && !sloped) c = main;
-        else if (side && sloped && rel > 0.1) c = main;
-        // Montant central noir et joint de vitre.
-        if (side && !sloped && Math.abs(x + 3.5) < 0.9) c = dark;
-        if (rel < 0.08) c = main;
-        else if (rel < 0.14) c = dark;
-        return { p: [x, y, z], c };
-      }),
-      paint,
-    ),
-  );
-
-  const box = (sx: number, sy: number, sz: number, m: THREE.Material, x: number, y: number, z: number, rz = 0, ry = 0) => {
-    const b = new THREE.Mesh(new THREE.BoxGeometry(sx, sy, sz), m);
-    b.position.set(x, y, z);
-    b.rotation.set(0, ry, rz);
-    model.add(b);
-    return b;
-  };
-  const endX = (y: number, sign: number, z: number) => {
-    let x = half;
-    while (x > 0 && (width(sign * x) < Math.abs(y) || topAt(sign * x) < z)) x -= 0.05;
-    return sign * x;
-  };
-  const black = mat('#0e0e11', 30);
-  const chrome = mat('#c8ccd4', 80);
-  const head = reg(new THREE.MeshBasicMaterial({ color: '#f4f8ff' }));
-  const drl = reg(new THREE.MeshBasicMaterial({ color: '#bfe3ff' }));
-  const brake = reg(new THREE.MeshBasicMaterial({ color: '#7a0d12' }));
-  const tailDark = mat('#4a0a10', 40);
-
-  // Avant : large calandre noire à double entourage, prises d'air, phares fins.
-  const fz = zNose - 2.6;
-  box(1.4, hw * 0.95, 2.6, black, endX(0, 1, fz) - 0.5, 0, fz);
-  box(1.6, hw * 1.02, 0.35, chrome, endX(0, 1, fz + 1.3) - 0.5, 0, fz + 1.4);
-  box(1.2, hw * 1.5, 2.4, black, endX(0, 1, clearance + 2) - 0.4, 0, clearance + 1.8);
-  for (const side of [-1, 1]) {
-    box(1.4, 3.4, 2.6, black, endX(side * hw * 0.72, 1, clearance + 2.2) - 0.5, side * hw * 0.72, clearance + 2.2);
-    const y = side * hw * 0.68;
-    box(2.8, hw * 0.42, 0.9, head, endX(y, 1, zNose - 1.2) - 1.2, y, zNose - 1.1, 0, -0.18);
-    box(2.8, hw * 0.4, 0.3, drl, endX(y, 1, zNose - 1.9) - 1.2, y, zNose - 1.85, 0, -0.18);
-    // Rétroviseurs noirs.
-    box(2, 2.4, 1.4, black, cabFront - ws * 0.72, side * (hw + 0.6), zBelt + 1.1);
-    // Ouïe derrière la roue avant.
-    box(3.2, 0.3, 1, black, wheelX[0] - wheelR - 3, side * (width(wheelX[0] - wheelR - 3) + 0.05), zBelt - 3.2);
-    // Bas de caisse noir.
-    box(wheelX[0] - wheelX[1] - wheelR * 2 - 1, 0.5, 1.2, black, (wheelX[0] + wheelX[1]) / 2, side * (hw - 0.1), clearance + 0.8);
-    // Poignées de portes.
-    for (const px of [1, -9]) box(1.8, 0.25, 0.4, chrome, px, side * (hw - 0.05), zBelt - 1.4);
-    // Feux arrière effilés qui débordent sur le côté.
-    const ty = side * hw * 0.66;
-    box(0.8, hw * 0.55, 1.3, brake, endX(ty, -1, zTail - 1.6) + 0.35, ty, zTail - 1.6);
-    box(4, 0.5, 1.1, tailDark, -half + 3, side * (width(-half + 3) - 0.1), zTail - 1.6);
+  body.add(car.group);
+  const materials: THREE.Material[] = [];
+  if (ghost) {
+    const ghostMat = new THREE.MeshBasicMaterial({ color: '#9fd8ff', transparent: true, opacity: 0.32, depthWrite: false });
+    car.group.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      m.material = ghostMat;
+      m.castShadow = false;
+    });
+    materials.push(ghostMat);
   }
-  // Arrière : becquet de coffre, diffuseur et quatre sorties d'échappement.
-  box(2, hw * 1.7, 0.6, paint, -half + 2.6, 0, zTail + 0.35, -0.12);
-  box(2, hw * 1.6, 2.4, black, -half + 0.9, 0, clearance + 1.4);
-  for (const side of [-1, 1]) {
-    for (const k of [0.45, 0.7]) {
-      const ex = new THREE.Mesh(new THREE.CylinderGeometry(0.8, 0.8, 1.2, 12), chrome);
-      ex.rotation.z = Math.PI / 2;
-      ex.position.set(-half - 0.4, side * hw * k, clearance + 1.2);
-      model.add(ex);
-    }
-  }
-
-  // Roues : pneus taille basse, jantes sombres à dix branches fines, étriers dorés.
-  const wheels: CarRig['wheels'] = [];
-  const tyreW = 3.8;
-  const tyre = new THREE.CylinderGeometry(wheelR, wheelR, tyreW, 24);
-  const tyreMat = mat('#18181b', 8);
-  const rimMat = mat('#2c2f36', 70);
-  const lip = new THREE.CylinderGeometry(wheelR * 0.74, wheelR * 0.74, tyreW + 0.15, 24);
-  const disc = new THREE.CylinderGeometry(wheelR * 0.5, wheelR * 0.5, 0.4, 16);
-  const caliperMat = mat('#e0aa2a', 60);
-  for (const wx of wheelX) {
-    for (const side of [-1, 1]) {
-      const steer = new THREE.Group();
-      steer.name = 'steer';
-      steer.position.set(wx, side * (hw - 1.1), wheelR);
-      const spin = new THREE.Group();
-      spin.add(new THREE.Mesh(tyre, tyreMat));
-      const rim = new THREE.Mesh(lip, mat('#0c0c0e', 10));
-      spin.add(rim);
-      for (let k = 0; k < 10; k++) {
-        const spoke = new THREE.Mesh(new THREE.BoxGeometry(wheelR * 1.42, 0.5, 0.42), rimMat);
-        spoke.rotation.y = (k / 10) * Math.PI;
-        spoke.position.y = side * (tyreW / 2 + 0.1);
-        spin.add(spoke);
-      }
-      const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.9, 0.9, 0.6, 10), rimMat);
-      hub.position.y = side * (tyreW / 2 + 0.15);
-      spin.add(hub);
-      steer.add(spin);
-      // Disque et étrier : ne tournent pas avec la roue.
-      const d = new THREE.Mesh(disc, mat('#8a8d94', 40));
-      d.position.y = side * (tyreW / 2 - 0.2);
-      steer.add(d);
-      const cal = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.9, 1.6), caliperMat);
-      cal.position.set(-wheelR * 0.32, side * (tyreW / 2 - 0.05), wheelR * 0.3);
-      steer.add(cal);
-      model.add(steer);
-      wheels.push({ steer, spin, front: wx > 0 });
-    }
-  }
-  root.traverse((o) => {
-    if ((o as THREE.Mesh).isMesh) o.castShadow = true;
-  });
-  return { root, body, wheels, wheelR, brake, materials };
+  car.setHeadlights(false);
+  return {
+    root,
+    body,
+    wheels: [],
+    wheelR: SPEC.wheelRadius * SEDAN_SCALE,
+    brake: new THREE.MeshBasicMaterial(),
+    materials,
+    drive(dt, vf, steer, braking) {
+      car.setSteer(-steer);
+      car.update(dt, vf / SEDAN_SCALE);
+      car.setBrakeLights(braking);
+      car.setReverseLights(vf < -8);
+    },
+  };
 }
 
 export interface CarRig {
@@ -347,6 +154,11 @@ export interface CarRig {
   brake: THREE.MeshBasicMaterial;
   /** Matériaux à rendre transparents pour le fantôme. */
   materials: THREE.Material[];
+  /**
+   * Animation propre au modèle (roues, braquage, feux) : remplace l'animation générique des
+   * roues. vf : vitesse avant (unités du jeu / s), steer : braquage (rad, positif = gauche).
+   */
+  drive?: (dt: number, vf: number, steer: number, braking: boolean) => void;
 }
 
 const cache = new Map<number, CarRig>();
@@ -366,7 +178,6 @@ function colorsOf(carId: number): [THREE.Color, THREE.Color] {
 }
 
 function build(carId: number): CarRig {
-  if (carId === GT_SEDAN_ID) return buildGtSedan(carId);
   const kind = MODEL[carId] ?? 'sedan';
   const s = SPECS[kind];
   const [main, accent] = colorsOf(carId);
@@ -542,6 +353,7 @@ function rigFrom(src: CarRig, ghost: boolean): CarRig {
 
 /** Nouvelle voiture prête à poser dans la scène (ou fantôme transparent). */
 export function makeCar(carId: number, ghost = false): CarRig {
+  if (carId === GT_SEDAN_ID) return sportSedanRig(carId, ghost);
   let src = cache.get(carId);
   if (!src) cache.set(carId, (src = build(carId)));
   return rigFrom(src, ghost);
@@ -571,6 +383,10 @@ export function thumbAtlas3dUrl(): string {
   gl.setClearColor(0x000000, 0);
   gl.outputColorSpace = THREE.SRGBColorSpace;
   const scene = new THREE.Scene();
+  const pmrem = new THREE.PMREMGenerator(gl);
+  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  scene.environmentIntensity = 0.6;
+  pmrem.dispose();
   scene.add(new THREE.HemisphereLight('#e6efff', '#5a5040', 1.4));
   const sun = new THREE.DirectionalLight('#fff2dc', 2.4);
   sun.position.set(60, 120, 80);
@@ -585,6 +401,7 @@ export function thumbAtlas3dUrl(): string {
   for (let id = 0; id < CARS.length; id++) {
     const rig = makeCar(id);
     rig.root.rotation.y = 0.35;
+    if (rig.drive) rig.drive(0, 0, 0.3, false);
     for (const w of rig.wheels) if (w.front) w.steer.rotation.z = -0.3;
     scene.add(rig.root);
     gl.render(scene, cam);

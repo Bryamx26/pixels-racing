@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Pixels Racing · Garage</title>
+    <style>
+      html, body { margin: 0; height: 100%; background: #101318; color: #e8ecf2; font: 14px system-ui, sans-serif; overflow: hidden; }
+      canvas { display: block; }
+      #ui { position: fixed; left: 12px; top: 12px; display: flex; flex-wrap: wrap; gap: 6px; max-width: 92vw; }
+      #ui button { background: #1d2430; color: inherit; border: 1px solid #2f3a4c; border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+      #ui button.on { background: #2456d4; border-color: #4a7cff; }
+      #hint { position: fixed; left: 12px; bottom: 10px; opacity: 0.6; }
+    </style>
+  </head>
+  <body>
+    <div id="ui"></div>
+    <div id="hint">Garage : glisser pour tourner, molette pour zoomer.</div>
+    <script type="module" src="./garage/garage.ts"></script>
+  </body>
+</html>

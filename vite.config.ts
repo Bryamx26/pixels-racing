@@ -8,6 +8,10 @@ export default defineConfig({
   build: {
     outDir: '../../dist',
     emptyOutDir: true,
+    rollupOptions: {
+      // Page principale et garage (vitrine 3D de la berline, caméra orbitale).
+      input: { main: 'src/client/index.html', garage: 'src/client/garage.html' },
+    },
   },
   server: {
     host: true, // accessible depuis un téléphone sur le même réseau
