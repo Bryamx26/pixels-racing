@@ -47,7 +47,6 @@ export function circuitsScreen(game: Game): Screen {
     };
 
   // --- Lumières : de vraies vues du jeu ---
-  $('lights').setAttribute('role', 'radiogroup');
   const lights = LIGHTS.map(({ id, name }) => {
     const b = document.createElement('button');
     b.setAttribute('role', 'radio');
