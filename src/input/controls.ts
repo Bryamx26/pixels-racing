@@ -27,10 +27,11 @@ export interface WheelConfig {
   shiftUpButton: number;
   shiftDownButton: number;
   handbrakeButton: number;
-  /** Boutons : caméra, remise en piste, démarreur. */
+  /** Boutons : caméra, remise en piste, démarreur, réparation. */
   cameraButton: number;
   resetButton: number;
   starterButton: number;
+  repairButton: number;
   /** Pause (−1 : non choisi). */
   pauseButton: number;
 }
@@ -51,10 +52,12 @@ export const G29_DEFAULT: WheelConfig = {
   gearButtons: [12, 13, 14, 15, 16, 17, 18],
   shiftUpButton: 4,
   shiftDownButton: 5,
-  handbrakeButton: -1,
+  /** ✕ et □ : libres sur le G29, à portée de pouce. */
+  handbrakeButton: 0,
   cameraButton: 3,
   resetButton: 9,
   starterButton: 23,
+  repairButton: 1,
   pauseButton: -1,
 };
 
@@ -259,6 +262,7 @@ export class Controls {
         input.starter ||= btn(w.starterButton) > 0.5;
         actions.camera ||= edge(w.cameraButton);
         actions.reset ||= edge(w.resetButton);
+        actions.repair ||= edge(w.repairButton);
         actions.pause ||= edge(w.pauseButton);
         continue;
       }
@@ -279,6 +283,7 @@ export class Controls {
       clutch = Math.max(clutch, btn(b.clutch));
       actions.camera ||= edge(b.camera);
       actions.reset ||= edge(b.reset);
+      actions.repair ||= edge(b.repair);
       actions.pause ||= edge(b.pause);
       actions.look = actions.look || (pad.axes[2] ?? 0);
     }

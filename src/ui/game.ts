@@ -34,6 +34,8 @@ export interface Game {
   start(): Promise<void>;
   /** Reprend la session en pause, exactement là où elle en était. */
   resume(): void;
+  /** Répare la voiture, en conduite comme en pause. */
+  repair(): void;
   /** Une session est en attente. */
   paused(): boolean;
   /** Cherche de quel côté pousse le moteur du volant ; renvoie le résultat en clair. */
