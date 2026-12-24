@@ -7,9 +7,10 @@ import type { Vehicle } from '../physics/vehicle';
 import type { CarView } from '../render/carView';
 import type { LightShots } from '../render/lightShots';
 import type { GameScene } from '../render/scene';
-import type { Circuit, CircuitId } from '../track/circuit';
+import type { Circuit } from '../track/circuit';
+import type { EventId } from '../track/worlds';
 import type { Hud } from './hud';
-import type { Nav } from './nav';
+import type { Nav, ScreenId } from './nav';
 import type { Settings } from './settings';
 import type { LapTimer } from './telemetry';
 
@@ -42,8 +43,11 @@ export interface Game {
   testMotor(): Promise<string>;
   /** Voiture en jeu. */
   def: CarDef;
-  /** Change de voiture ou d'épreuve (la page se recharge sur le même écran). */
-  change(p: { car?: CarId; event?: CircuitId }): void;
+  /**
+   * Change de voiture ou d'épreuve : la page se recharge sur le même écran, ou sur `screen`.
+   * `reload` recharge même sans changement (monde modifié dans l'éditeur).
+   */
+  change(p: { car?: CarId; event?: EventId; reload?: boolean; screen?: ScreenId }): void;
 }
 
 /** Un écran : `show` à l'ouverture, `refresh` quand un périphérique change, `frame` à chaque image. */

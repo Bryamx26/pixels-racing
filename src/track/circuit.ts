@@ -132,7 +132,7 @@ export const STEP = 2;
 
 /** Catmull-Rom centripète fermée sur les points de contrôle. */
 type Ctrl = [number, number, number, number?];
-interface RawPt {
+export interface RawPt {
   x: number;
   y: number;
   z: number;
@@ -144,7 +144,7 @@ interface RawPt {
   bankW: number;
 }
 
-function spline(points: Ctrl[], perSeg: number, width: (i: number) => number, bank: (i: number) => number | undefined): RawPt[] {
+export function spline(points: Ctrl[], perSeg: number, width: (i: number) => number, bank: (i: number) => number | undefined): RawPt[] {
   const out: RawPt[] = [];
   const n = points.length;
   const P = (i: number) => points[((i % n) + n) % n];

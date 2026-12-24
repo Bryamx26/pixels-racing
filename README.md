@@ -88,7 +88,7 @@ bas-côtés), reliefs (`bump`, `dip`, `crest`, `compression`, `jump`, `waves`) e
 de la piste sont en « unités de nœud » (4,5 = entre le nœud 4 et le nœud 5) : quand on déplace
 un nœud, ce qui est posé autour suit. `validateTrack`, `serializeTrack`, `parseTrack` et les
 fonctions d'édition (`insertNode`, `removeNode`, `updateNode`, `addZone`, `addFeature`,
-`addProp`) sont prêtes pour un éditeur. L'ancienne description par liste de points reste
+`addProp`, `updateItem`, `removeItem`, `updateTrack`) servent à l'éditeur de mondes. L'ancienne description par liste de points reste
 acceptée : le Val d'Orage et les Crêtes donnent exactement la même géométrie qu'avant.
 
 Les reliefs sont de la vraie géométrie : ils passent dans les triangles du sol, donc dans les
@@ -111,6 +111,43 @@ glissante. Circuits → **Trois Vallées** (en Rafale R5).
 ![Col et glace](docs/terrain-col-glace.jpg)
 ![Boue](docs/terrain-boue.jpg)
 ![Sable](docs/terrain-sable.jpg)
+
+## Éditeur de mondes (`src/editor`)
+
+Accueil → **Éditeur de mondes** (ou Circuits → **Mes mondes** → Éditeur de mondes). On part
+d'une boucle vierge ou d'une copie d'un circuit du jeu, puis :
+
+- **Déplacer** (touche 1) : glisser un point du tracé, un relief ou un objet ; clic sur la route
+  pour choisir une zone de matière ; glisser dans le vide pour bouger la vue, molette ou deux
+  doigts pour zoomer ;
+- **Ajouter un virage** (2) : un point s'insère sur le tronçon le plus proche du clic ;
+- **Matière** (3) : peindre une zone le long de la route (chaussée ou bas-côtés), parmi toutes les
+  surfaces du jeu ;
+- **Relief** (4) : bosse, creux, crête, compression, saut, ondulations ;
+- **Objet** (5) : rocher, botte de paille, cône, tronc, panneau, au bord ou sur la route ;
+- **Gomme** (6), Ctrl+Z / Ctrl+Y, Suppr pour retirer ce qui est choisi, F pour tout voir.
+
+Le **profil** sous le plan montre l'altitude le long de la piste : on monte ou descend un point en
+le faisant glisser. Le panneau de droite règle ce qui est choisi (altitude, largeur, dévers,
+dégagement d'un point ; position, longueur, hauteur d'un relief ; écart, taille et solidité d'un
+objet ; début, fin et matière d'une zone) et le monde lui-même (nom, circuit ou rallye, largeur
+et matière de la route).
+
+Chaque modification est enregistrée dans le navigateur (`localStorage`, clé
+`pixels-racing.worlds`, module `src/track/worlds.ts`) : les mondes restent après un
+rechargement. Une modification qui rendrait la piste invalide (points trop proches, valeur hors
+limites) est refusée, donc un monde enregistré se charge toujours. **Exporter** / **Importer**
+échangent un monde en fichier JSON (format de `trackData.ts`). **Rouler sur ce monde** construit
+le vrai circuit, recharge le jeu sur ce monde et ouvre l'écran Circuits ; les records d'un monde
+repartent de zéro quand on le modifie. L'éditeur signale une route qui se croise à la même
+hauteur et une piste trop courte.
+
+Pendant un glisser, le plan et le profil viennent d'un aperçu rapide (`editor/preview.ts`, même
+spline et mêmes reliefs que le circuit, à 4 m de pas) : le vrai circuit prend ~200 ms à
+construire. `tests/worlds.ts` vérifie que l'aperçu colle au circuit (longueur ±0,01 %, altitudes
+±0,01 m).
+
+![Éditeur de mondes](docs/editeur-mondes.jpg)
 
 ## Mode rallye
 
@@ -252,6 +289,7 @@ src/input     volant / manette / clavier, retour de force WebHID
 src/audio     sons synthétisés
 src/ui        tableau de bord, navigation, chronos, réglages, calibrage
 src/ui/screens  un module par écran
+src/editor    éditeur de mondes (plan, profil, panneau) ; mondes enregistrés : src/track/worlds.ts
 tests         run.ts (physique), steering.ts (direction et retour de force), interface.ts (chronos,
-              réglages, touches, reprise de session)
+              réglages, touches, reprise de session), worlds.ts (éditeur et mondes enregistrés)
 ```

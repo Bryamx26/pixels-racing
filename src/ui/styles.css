@@ -816,3 +816,94 @@ body.touch #notice { display: none; }
   *, *::before, *::after { animation: none !important; transition: none !important; }
   .enter #circuitMap .line { stroke-dasharray: none; }
 }
+
+/* --- Mes mondes (écran Circuits) ---------------------------------------------------------------------------- */
+#worldsBtn { max-width: 16rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#worldsPop { position: fixed; z-index: 20; width: 22rem; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; background: #000; color: #fff; padding: 0.375rem; box-shadow: 0 0.75rem 2rem rgba(0, 0, 0, 0.35); }
+#worldsList { display: flex; flex-direction: column; }
+#worldsList button { min-height: 2.75rem; padding: 0 0.875rem; display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+#worldsList button span { font-size: 0.8125rem; color: var(--mute); }
+#worldsList button[aria-checked='true'] { background: var(--lav-4); }
+#worldsList button:is(:hover, :focus-visible) { background: var(--lav-2); color: #000; }
+#worldsList button:is(:hover, :focus-visible) span { color: #3b2a5e; }
+#worldsList p { padding: 0.75rem 0.875rem; }
+#worldsEditor { margin-top: 0.375rem; height: 2.75rem; }
+
+/* --- Éditeur de mondes ------------------------------------------------------------------------------------------ */
+#editor.screen { display: grid; grid-template: 4.25rem minmax(0, 1fr) 11.5rem / 15.5rem minmax(0, 1fr) 21rem; background: var(--night); overflow: hidden; padding: 0; }
+#edBar { grid-column: 1 / -1; display: flex; align-items: center; gap: 1rem; padding: 0 1rem; background: #000; }
+#edBar button { height: 2.75rem; padding: 0 1rem; font-size: 0.9375rem; }
+#edBar .end { margin-left: auto; display: flex; gap: 0.25rem; }
+#edBar .end button:not(.lav) { background: #1a1522; }
+#edBar .end button:not(.lav):not(:disabled):is(:hover, :focus-visible) { background: var(--lav-2); color: #000; }
+#edBack { color: #000; }
+#edName { width: 18rem; height: 2.75rem; padding: 0 0.75rem; font: inherit; font-size: 1.25rem; color: #fff; background: #1a1522; border: 0; border-radius: 0; user-select: text; -webkit-user-select: text; }
+#edName:focus { background: #2a2234; }
+#edStats { white-space: nowrap; }
+#edStatus { font-size: 0.8125rem; color: var(--lav-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+#edStatus.bad { color: var(--alert); }
+#edList { grid-row: 2 / 4; display: flex; flex-direction: column; gap: 0.5rem; padding: 0.75rem; overflow-y: auto; background: #120e19; }
+#edList .cap2 { color: var(--mute); margin-top: 0.5rem; }
+#edWorlds { display: flex; flex-direction: column; gap: 0.125rem; }
+#edWorlds button { padding: 0.5rem 0.75rem; display: flex; flex-direction: column; gap: 0.125rem; background: #1a1522; }
+#edWorlds button b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#edWorlds button span { font-size: 0.75rem; color: var(--mute); }
+#edWorlds button[aria-pressed='true'] { background: var(--lav-2); color: #000; }
+#edWorlds button[aria-pressed='true'] span { color: #3b2a5e; }
+#edWorlds button:not([aria-pressed='true']):is(:hover, :focus-visible) { background: #2a2234; }
+#edFile { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem; }
+#edFile button, #edTemplates button { height: 2.25rem; padding: 0 0.625rem; font-size: 0.8125rem; color: #000; }
+#edFile .danger { background: var(--alert); }
+#edTemplates { display: flex; flex-direction: column; gap: 0.25rem; }
+#edTemplates button { text-align: left; background: #1a1522; color: #fff; }
+#edTemplates button:is(:hover, :focus-visible) { background: var(--lav-2); color: #000; }
+#edPlanBox { position: relative; min-width: 0; min-height: 0; }
+#edPlan, #edProfile { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+#edHint { margin: -0.375rem 0 0; color: var(--lav-1); }
+#edWarn { position: absolute; left: 0.75rem; top: 0.75rem; max-width: 34rem; padding: 0.5rem 0.75rem; font-size: 0.8125rem; background: var(--alert); color: #000; pointer-events: none; }
+#edProfileBox { min-width: 0; min-height: 0; border-top: 0.0625rem solid #2a2234; }
+#edProfile { cursor: ns-resize; }
+#edPanel { grid-row: 2 / 4; grid-column: 3; display: flex; flex-direction: column; gap: 1rem; padding: 0.75rem; overflow-y: auto; background: #120e19; }
+#edPanel section { display: flex; flex-direction: column; gap: 0.5rem; }
+#edPanel .cap2 { color: var(--mute); }
+#edPanel .sub { font-size: 0.8125rem; line-height: 1.35; }
+#edTools { display: grid !important; grid-template-columns: 1fr 1fr; gap: 0.25rem !important; }
+#edTools button { height: 2.5rem; padding: 0 0.625rem; display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; background: #1a1522; }
+#edTools button i { width: 1.25rem; height: 1.25rem; display: grid; place-items: center; font-size: 0.6875rem; color: var(--mute); border: 0.0625rem solid var(--dim); }
+#edTools button[aria-checked='true'] { background: var(--lav-2); color: #000; }
+#edTools button[aria-checked='true'] i { color: #000; border-color: #000; }
+#edTools button:not([aria-checked='true']):is(:hover, :focus-visible) { background: #2a2234; }
+#edToolOpts, #edProps, #edWorld { padding-top: 0.75rem; border-top: 0.0625rem solid #2a2234; }
+.edRow { display: flex; flex-direction: column; gap: 0.25rem; font-size: 0.875rem; }
+.edRow b { font-weight: 500; }
+.edRow input[type='range'] { --p: 0%; height: 1.75rem; background: linear-gradient(90deg, transparent var(--p), rgba(18, 14, 25, 0.78) var(--p)) center / 100% 0.875rem no-repeat, repeating-linear-gradient(90deg, var(--lav-2) 0 2px, transparent 2px 6px) center / 100% 0.875rem no-repeat; }
+.edRow input[type='range']::-webkit-slider-thumb { width: 0.5rem; height: 1.75rem; background: #fff; }
+.edRow input[type='range']::-moz-range-thumb { width: 0.5rem; height: 1.75rem; background: #fff; }
+.edCheck { display: flex; align-items: center; gap: 0.5rem; font-size: 0.875rem; cursor: pointer; }
+.edCheck input { accent-color: var(--lav-3); width: 1.125rem; height: 1.125rem; }
+.edOpt { display: flex; flex-direction: column; gap: 0.375rem; }
+.edSeg button { flex: 1; height: 2.25rem; padding: 0 0.75rem; text-align: center; font-size: 0.875rem; background: #1a1522; color: #fff; }
+.edSeg button[aria-pressed='true'] { background: var(--lav-2); color: #000; }
+.edChips { display: flex; flex-wrap: wrap; gap: 0.25rem; }
+.edChips button { height: 2rem; padding: 0 0.625rem; font-size: 0.8125rem; background: #1a1522; }
+.edChips button[aria-pressed='true'] { background: var(--lav-2); color: #000; }
+.edSwatches { display: grid; grid-template-columns: 1fr 1fr; gap: 0.25rem; }
+.edSwatches button { height: 2rem; padding: 0 0.5rem; display: flex; align-items: center; gap: 0.5rem; font-size: 0.75rem; background: #1a1522; white-space: nowrap; overflow: hidden; }
+.edSwatches i { flex: none; width: 0.875rem; height: 0.875rem; border: 0.0625rem solid rgba(255, 255, 255, 0.35); }
+.edSwatches button[aria-pressed='true'] { background: var(--lav-2); color: #000; }
+:is(.edSeg, .edChips, .edSwatches) button:not([aria-pressed='true']):is(:hover, :focus-visible) { background: #2a2234; }
+.edActions button { width: 100%; height: 2.25rem; padding: 0 0.75rem; color: #000; font-size: 0.875rem; }
+/* Téléphone ou fenêtre étroite : les blocs s'empilent et l'écran défile. */
+@media (max-width: 900px), (max-aspect-ratio: 1/1) {
+  #editor.screen { display: flex; flex-direction: column; overflow-y: auto; }
+  #edBar { flex-wrap: wrap; gap: 0.5rem; padding: 0.5rem; }
+  #edBar .end { margin-left: 0; flex-wrap: wrap; }
+  #edName { width: 12rem; }
+  #edPlanBox { flex: none; height: 60vh; }
+  #edProfileBox { flex: none; height: 9rem; }
+  #edPanel, #edList { overflow: visible; }
+  #edPlanBox { order: 1; }
+  #edProfileBox { order: 2; }
+  #edPanel { order: 3; }
+  #edList { order: 4; }
+}

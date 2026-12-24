@@ -19,7 +19,9 @@ import { LightShots } from './render/lightShots';
 import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
 import { Studio } from './render/studio';
 import { buildTrack } from './render/trackView';
-import { Circuit, CIRCUITS, VAL_DORAGE, type CircuitId } from './track/circuit';
+import { Circuit } from './track/circuit';
+import { eventTrack, trackHash, type EventId } from './track/worlds';
+import { editorScreen } from './editor/editor';
 import { CoDriver } from './ui/paceNotes';
 import { $ } from './ui/dom';
 import type { Game, Screen } from './ui/game';
@@ -39,9 +41,12 @@ const settings: Settings = loadSettings();
 const RETURN = 'pixels-racing.return';
 const def = carDef(settings.car);
 const CAR = def.spec;
-const stage = CIRCUITS[settings.event] ?? VAL_DORAGE;
-const circuit = new Circuit(stage);
-/** Les records restent par circuit ; avec la Rafale, ils sont à part. */
+// Épreuve : circuit intégré ou monde de l'éditeur (un monde supprimé redonne Val d'Orage).
+const event = eventTrack(settings.event);
+if (event.missing) settings.event = 'valdorage';
+const circuit = new Circuit(event.track);
+const stage = { name: event.world ? `monde:${event.world.id}:${trackHash(event.world.track)}` : circuit.def.name };
+/** Les records restent par circuit (un monde modifié repart de zéro) ; avec la Rafale, ils sont à part. */
 const bestKey = def.id === 'tempete' ? stage.name : `${stage.name} · ${def.name}`;
 const scene = new GameScene($<HTMLCanvasElement>('view'), { quality: settings.quality, ambiance: settings.ambiance, resolution: settings.resolution / 100, cockpitFov: settings.fov });
 const track = buildTrack(circuit, Math.min(8, scene.renderer.capabilities.getMaxAnisotropy()));
@@ -141,7 +146,8 @@ function toGrid(): void {
 }
 /** Accueil : la voiture attend au bord de la piste, dans une ligne droite boisée. */
 function toShowcase(): void {
-  place(circuit.def.rally ? 120 : 1090, circuit.def.rally ? 1.2 : 1.5);
+  // Sur un monde de l'éditeur, plus court, l'indice est ramené sur la piste.
+  place((circuit.def.rally ? 120 : 1090) % N, circuit.def.rally ? 1.2 : 1.5);
   car.repair();
 }
 /** Remise en piste au plus près (touche R). */
@@ -255,13 +261,13 @@ const game: Game = {
   detect,
   testMotor: () => ffb.test(readWheel),
   def,
-  change(p: { car?: CarId; event?: CircuitId }) {
-    if ((p.car ?? settings.car) === settings.car && (p.event ?? settings.event) === settings.event) return;
+  change(p: { car?: CarId; event?: EventId; reload?: boolean; screen?: ScreenId }) {
+    if (!p.reload && (p.car ?? settings.car) === settings.car && (p.event ?? settings.event) === settings.event) return;
     if (p.car) settings.car = p.car;
     if (p.event) settings.event = p.event;
     saveSettings(settings);
     // Voiture ou épreuve : la scène est reconstruite au chargement, on revient sur le même écran.
-    sessionStorage.setItem(RETURN, nav.screen === 'home' ? 'circuits' : nav.screen);
+    sessionStorage.setItem(RETURN, p.screen ?? (nav.screen === 'home' ? 'circuits' : nav.screen));
     $('loading').hidden = false;
     setTimeout(() => location.reload(), 30);
   },
@@ -343,6 +349,7 @@ document.addEventListener('visibilitychange', () => {
 // --- Écrans ---------------------------------------------------------------------------------------
 nav.onBack = (from) => {
   if (from === 'pause') game.resume();
+  else if (from === 'editor') nav.go('home');
 };
 const studio = new Studio(scene, view, [track.group], $('garageTitle'), $('garageBand'), $('orbit'));
 const commands = controlsScreen(game);
@@ -355,6 +362,7 @@ const screens: Partial<Record<ScreenId, Screen>> = {
     commands.calibrate();
   }, tilt),
   controls: commands,
+  editor: editorScreen(game),
   pause: pauseScreen(
     game,
     () =>

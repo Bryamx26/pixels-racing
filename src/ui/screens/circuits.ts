@@ -3,6 +3,7 @@ import { LIGHTS } from '../../render/lightShots';
 import type { Ambiance } from '../../render/scene';
 import { $, $$, num } from '../dom';
 import type { CircuitId } from '../../track/circuit';
+import { isWorldEvent, listWorlds, worldEvent } from '../../track/worlds';
 import type { Game, Screen } from '../game';
 import { formatTime } from '../settings';
 import { curvePath, SECTORS, SPEED_HI, SPEED_LO, trackMap } from '../telemetry';
@@ -42,7 +43,7 @@ export function circuitsScreen(game: Game): Screen {
   // --- Mode ---
   const modes = $$<HTMLButtonElement>('#modes button[data-mode]');
   // Épreuve : circuit ou spéciales de rallye.
-  const events = $$<HTMLButtonElement>('#events button');
+  const events = $$<HTMLButtonElement>('#events button[data-event]');
   for (const b of events) {
     b.ariaPressed = String(b.dataset.event === settings.event);
     // Les spéciales (Crêtes, Trois Vallées) se courent en Rafale R5.
@@ -51,6 +52,54 @@ export function circuitsScreen(game: Game): Screen {
       game.change(event === 'valdorage' ? { event } : { event, car: 'rafale' });
     };
   }
+  // Mondes de l'éditeur : une liste qui s'ouvre sous « Mes mondes ».
+  const worldsBtn = $<HTMLButtonElement>('worldsBtn'), pop = $('worldsPop');
+  const current = isWorldEvent(settings.event) ? circuit.def.name : null;
+  worldsBtn.textContent = current ?? 'Mes mondes';
+  worldsBtn.ariaPressed = String(current !== null);
+  const showWorlds = (on: boolean) => {
+    pop.hidden = !on;
+    worldsBtn.ariaExpanded = String(on);
+    if (!on) return;
+    const r = worldsBtn.getBoundingClientRect();
+    pop.style.left = `${r.left}px`;
+    pop.style.top = `${r.bottom + 4}px`;
+    const list = $('worldsList');
+    const worlds = listWorlds();
+    list.replaceChildren(
+      ...worlds.map((w) => {
+        const b = document.createElement('button');
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', String(settings.event === worldEvent(w.id)));
+        b.textContent = w.track.name;
+        const info = document.createElement('span');
+        info.textContent = w.track.style === 'rally' ? 'Rallye' : 'Circuit';
+        b.append(info);
+        b.onclick = () => {
+          showWorlds(false);
+          game.change({ event: worldEvent(w.id) });
+        };
+        return b;
+      }),
+    );
+    if (!worlds.length) {
+      const p = document.createElement('p');
+      p.className = 'sub';
+      p.textContent = 'Aucun monde pour l’instant : crée le tien dans l’éditeur.';
+      list.append(p);
+    }
+    ($$<HTMLButtonElement>('button', pop)[0] ?? pop).focus();
+  };
+  worldsBtn.onclick = () => showWorlds(pop.hidden);
+  $('worldsEditor').onclick = () => {
+    showWorlds(false);
+    game.nav.go('editor');
+  };
+  addEventListener('pointerdown', (e) => {
+    if (!pop.hidden && !pop.contains(e.target as Node) && e.target !== worldsBtn) showWorlds(false);
+  });
+  addEventListener('resize', () => showWorlds(false));
+
   for (const b of modes)
     b.onclick = () => {
       settings.free = b.dataset.mode === 'free';
@@ -92,6 +141,9 @@ export function circuitsScreen(game: Game): Screen {
 
   let wait = 0;
   return {
+    hide() {
+      showWorlds(false);
+    },
     show() {
       sync();
       place();
