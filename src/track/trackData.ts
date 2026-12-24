@@ -248,6 +248,33 @@ export function addProp(t: TrackData, p: TrackProp): TrackData {
   return r;
 }
 
+type ListKey = 'zones' | 'features' | 'props';
+type Item<K extends ListKey> = NonNullable<TrackData[K]>[number];
+
+/** Modifie une zone, un relief ou un objet. */
+export function updateItem<K extends ListKey>(t: TrackData, list: K, index: number, patch: Partial<Item<K>>): TrackData {
+  const r = clone(t);
+  const arr = r[list] as Item<K>[] | undefined;
+  if (arr?.[index]) Object.assign(arr[index], patch);
+  return r;
+}
+
+/** Retire une zone, un relief ou un objet. */
+export function removeItem(t: TrackData, list: ListKey, index: number): TrackData {
+  const r = clone(t);
+  r[list]?.splice(index, 1);
+  if (r[list]?.length === 0) delete r[list];
+  return r;
+}
+
+/** Change les réglages généraux (nom, style, largeur, chaussée). */
+export function updateTrack(t: TrackData, patch: Partial<Pick<TrackData, 'name' | 'style' | 'halfWidth' | 'road'>>): TrackData {
+  const r = clone(t);
+  Object.assign(r, patch);
+  if (patch.road === undefined && 'road' in patch) delete r.road;
+  return r;
+}
+
 // --- Profils des reliefs ------------------------------------------------------------------------
 
 const smoothstep = (t: number) => (t <= 0 ? 0 : t >= 1 ? 1 : t * t * (3 - 2 * t));

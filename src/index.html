@@ -134,6 +134,7 @@
         <button data-go="garage" data-focus="carSlot">Sélection du véhicule<span id="homeCar">Tempête</span></button>
         <button data-go="circuits">Circuits et environnements<span id="homeLight"></span></button>
         <button id="freeRide">Mode libre<span>Sans chrono</span></button>
+        <button data-go="editor">Éditeur de mondes<span id="homeWorlds"></span></button>
         <button data-go="settings">Paramètres</button>
         <button data-go="controls">Commandes et volant<span id="homeWheel"></span></button>
         <button id="exit" class="quiet">Quitter</button>
@@ -148,6 +149,34 @@
           <div><button id="exitNo" class="solid">Rester</button><button id="exitYes" class="soft">Quitter</button></div>
         </div>
       </div>
+    </main>
+
+    <!-- Éditeur de mondes ----------------------------------------------------------------------------------->
+    <main id="editor" class="screen" aria-label="Éditeur de mondes" tabindex="-1" hidden>
+      <header id="edBar">
+        <button id="edBack" class="soft">Accueil</button>
+        <input id="edName" type="text" maxlength="40" aria-label="Nom du monde" spellcheck="false" />
+        <span id="edStats" class="sub"></span>
+        <span id="edStatus" role="status"></span>
+        <div class="end"><button id="edUndo" title="Ctrl+Z">Annuler</button><button id="edRedo" title="Ctrl+Y">Rétablir</button><button id="edFit" title="F">Tout voir</button><button id="edDrive" class="lav" data-first>Rouler sur ce monde</button></div>
+      </header>
+      <aside id="edList" aria-label="Mes mondes">
+        <span class="cap2">Mes mondes</span>
+        <div id="edWorlds"></div>
+        <div id="edFile"><button id="edCopy" class="soft">Dupliquer</button><button id="edDelete" class="soft">Supprimer</button><button id="edExport" class="soft">Exporter</button><button id="edImport" class="soft">Importer</button></div>
+        <input id="edFileInput" type="file" accept=".json,application/json" hidden />
+        <span class="cap2">Nouveau monde</span>
+        <div id="edTemplates"></div>
+      </aside>
+      <div id="edPlanBox"><canvas id="edPlan" aria-label="Plan du monde, vu de dessus"></canvas><p id="edWarn" hidden></p></div>
+      <div id="edProfileBox"><canvas id="edProfile" aria-label="Profil en long : altitude des points du tracé"></canvas></div>
+      <aside id="edPanel" aria-label="Outils et réglages">
+        <section id="edTools" role="radiogroup" aria-label="Outils"></section>
+        <p id="edHint" class="sub"></p>
+        <section id="edToolOpts"></section>
+        <section id="edProps"></section>
+        <section id="edWorld"></section>
+      </aside>
     </main>
 
     <!-- Barre commune aux quatre écrans suivants ---------------------------------------------------------->
@@ -194,7 +223,8 @@
       <main id="circuits" class="page" aria-label="Circuits" tabindex="-1" hidden>
         <h1 id="circuitName"></h1>
         <dl id="circuitFacts"><div><dd id="cLength"></dd><dt>Longueur</dt></div><div><dd id="cClimb"></dd><dt>Dénivelé</dt></div><div><dd id="cBest"></dd><dt>Meilleur tour</dt></div></dl>
-        <div id="modes" class="seg"><div id="events" class="seg" role="group" aria-label="Épreuve"><button data-event="valdorage">Circuit</button><button data-event="cretes">Rallye</button><button data-event="vallees">Trois Vallées</button></div><div class="seg" role="group" aria-label="Mode de jeu"><button data-mode="chrono">Contre-la-montre</button><button data-mode="free">Mode libre</button></div></div>
+        <div id="modes" class="seg"><div id="events" class="seg" role="group" aria-label="Épreuve"><button data-event="valdorage">Circuit</button><button data-event="cretes">Rallye</button><button data-event="vallees">Trois Vallées</button><button id="worldsBtn" aria-haspopup="true" aria-expanded="false">Mes mondes</button></div><div class="seg" role="group" aria-label="Mode de jeu"><button data-mode="chrono">Contre-la-montre</button><button data-mode="free">Mode libre</button></div></div>
+        <div id="worldsPop" role="menu" aria-label="Mes mondes" hidden><div id="worldsList"></div><button id="worldsEditor" class="lav">Éditeur de mondes</button></div>
         <svg id="circuitMap" role="img" aria-label="Tracé du circuit"><path class="wide" /><path class="line" pathLength="100" /><path class="start" /><g></g></svg>
         <section id="relief" class="wave" aria-label="Relief du circuit"><svg preserveAspectRatio="none" aria-hidden="true"><path class="white" /><path class="black" /></svg><p class="split"><span><span class="dot">Relief</span><span class="dot white" id="reliefSpeed">Vitesse du meilleur tour</span></span><span id="cSummit"></span></p></section>
         <div id="lights" role="radiogroup" aria-label="Environnement"></div>

@@ -1,5 +1,5 @@
 import type { CarId } from '../cars';
-import type { CircuitId } from '../track/circuit';
+import type { EventId } from '../track/worlds';
 import { mergeBindings, type Bindings } from '../input/bindings';
 import { DEFAULT_PEDALS, G29_DEFAULT, type PedalTuning, type WheelConfig } from '../input/controls';
 import { coarsePointer, TOUCH_DEFAULT, type TouchConfig } from '../input/touch';
@@ -36,8 +36,8 @@ export interface Settings {
   free: boolean;
   /** Voiture choisie au garage. */
   car: CarId;
-  /** Épreuve : circuit ou spéciale de rallye. */
-  event: CircuitId;
+  /** Épreuve : circuit, spéciale de rallye ou monde de l'éditeur (`monde:<id>`). */
+  event: EventId;
   /** Le copilote lit ses notes à voix haute (spéciales de rallye). */
   coDriverVoice: boolean;
 }

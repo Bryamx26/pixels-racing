@@ -6,9 +6,9 @@
 import { isWheelPad, pads } from '../input/controls';
 import { $, $$ } from './dom';
 
-export type ScreenId = 'home' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive';
+export type ScreenId = 'home' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive' | 'editor';
 const INNER: ScreenId[] = ['garage', 'circuits', 'settings', 'controls'];
-const TITLES: Partial<Record<ScreenId, string>> = { garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause' };
+const TITLES: Partial<Record<ScreenId, string>> = { garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause', editor: 'Éditeur de mondes' };
 const VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
 
 /** Croix d'un volant : Chrome la donne sur l'axe 9, de −1 (haut) à 1 par huitièmes de tour. */
@@ -51,6 +51,7 @@ export class Nav {
     document.body.dataset.screen = document.documentElement.dataset.screen = to;
     $('home').hidden = to !== 'home';
     $('pause').hidden = to !== 'pause';
+    $('editor').hidden = to !== 'editor';
     const inner = INNER.includes(to);
     $('inner').hidden = !inner;
     for (const s of INNER) $(s).hidden = s !== to;
@@ -101,8 +102,9 @@ export class Nav {
       e.preventDefault();
       if (!e.repeat) this.back();
     } else if (dir) {
-      // Sur un curseur, gauche et droite changent la valeur.
-      if (dir[0] && (document.activeElement as HTMLInputElement | null)?.type === 'range') return;
+      // Sur un curseur, gauche et droite changent la valeur ; dans un champ de texte, elles déplacent le curseur.
+      const type = (document.activeElement as HTMLInputElement | null)?.type;
+      if (dir[0] && (type === 'range' || type === 'text')) return;
       e.preventDefault();
       this.move(...dir);
     }
