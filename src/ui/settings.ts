@@ -6,6 +6,7 @@ import { coarsePointer, TOUCH_DEFAULT, type TouchConfig } from '../input/touch';
 import { DEFAULT_TUNING, type FfbTuning } from '../input/ffbSignal';
 import type { Ambiance, Quality } from '../render/scene';
 import { DEFAULT_ASSISTS, type Assists } from '../physics/vehicle';
+import { OPACITY, type ThemeId } from './themes';
 import { decodeLap, encodeLap, type BestLap } from './telemetry';
 
 /** Réglages du joueur, gardés dans le navigateur. */
@@ -32,6 +33,10 @@ export interface Settings {
   speedLimit: number;
   /** Couleur de carrosserie de chaque voiture. */
   paints: Record<CarId, string>;
+  /** Couleur de l'interface. */
+  theme: ThemeId;
+  /** Opacité des panneaux en piste (%). */
+  opacity: number;
   /** Mode libre : ni chrono, ni record. */
   free: boolean;
   /** Voiture choisie au garage. */
@@ -84,6 +89,8 @@ export function defaultSettings(): Settings {
     bindings: mergeBindings(),
     speedLimit: 130,
     paints: { tempete: PAINTS.tempete[0].color, rafale: PAINTS.rafale[0].color },
+    theme: 'lavande',
+    opacity: OPACITY.default,
     free: false,
     car: 'tempete',
     event: 'valdorage',

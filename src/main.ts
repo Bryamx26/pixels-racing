@@ -36,10 +36,12 @@ import { garageScreen } from './ui/screens/garage';
 import { homeScreen } from './ui/screens/home';
 import { pauseScreen } from './ui/screens/pause';
 import { settingsScreen } from './ui/screens/settings';
+import { applyTheme } from './ui/themes';
 import { formatTime, loadBest, loadSettings, saveBest, saveSettings, type Settings } from './ui/settings';
 import { LapTimer } from './ui/telemetry';
 
 const settings: Settings = loadSettings();
+applyTheme(settings.theme, settings.opacity);
 const RETURN = 'pixels-racing.return';
 const def = carDef(settings.car);
 const CAR = def.spec;

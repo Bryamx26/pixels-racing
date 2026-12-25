@@ -3,6 +3,7 @@
  * réglages, touches, reprise de session et fiche de la voiture. Surtout : avec les réglages
  * d'origine, la voiture se comporte exactement comme avant.
  */
+import { readFileSync } from 'node:fs';
 import { conflicts, defaultBindings, keyLabel, mergeBindings } from '../src/input/bindings';
 import { Controls, shapePedal } from '../src/input/controls';
 import { flatGround, Surface } from '../src/physics/ground';
@@ -13,6 +14,7 @@ import { Circuit, VAL_DORAGE } from '../src/track/circuit';
 import { hat } from '../src/ui/nav';
 import { peaks } from '../src/ui/screens/garage';
 import { defaultSettings, mergeSettings } from '../src/ui/settings';
+import { BASE, colorIn, OPACITY, PANELS, panelOpacity, themeOf, THEMES } from '../src/ui/themes';
 import { decodeLap, encodeLap, fill, LapTimer, sectorTimes } from '../src/ui/telemetry';
 
 let failed = 0;
@@ -180,6 +182,21 @@ const script = (a: Partial<Assists> = {}) => {
     check('Fiche de la Rafale R5', near(rTop, RAFALE_TOP_SPEED_KMH, 3) && near(r100, RAFALE_ZERO_TO_100_S, 0.15), `${rTop.toFixed(0)} km/h, ${r100.toFixed(2)} s`);
   }
   check('Vitesse maximale et 0-100 affichés', car.wheels.every((w) => w.surface === Surface.Asphalt) && near(top, TOP_SPEED_KMH, 3) && near(t100, ZERO_TO_100_S, 0.1), `${top.toFixed(0)} km/h, ${t100.toFixed(2)} s`);
+}
+
+// --- Couleurs et opacité de l'interface ---
+{
+  const css = readFileSync(new URL('../src/ui/styles.css', import.meta.url), 'utf8');
+  check('Lavande : couleurs d\'origine', Object.entries(BASE).every(([k, v]) => colorIn(v, THEMES[0]) === v && css.includes(`${k}: ${v};`)) && Object.entries(PANELS).every(([k, v]) => near(panelOpacity(v, OPACITY.default), v) && css.includes(`${k}: ${v};`)), `${Object.keys(BASE).length} couleurs, ${Object.keys(PANELS).length} opacités`);
+  const lum = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4)).reduce((a, c, i) => a + c * [0.2126, 0.7152, 0.0722][i], 0);
+  const ratio = (a: string, b: string) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
+  // Textes sur leurs fonds, dans chaque couleur.
+  const pairs: [string, string][] = [['#000000', BASE['--lav-3']], [BASE['--mute-lav'], BASE['--lav-1']], [BASE['--mute-ink'], '#fafafa'], [BASE['--lav-2'], '#000000'], [BASE['--mute'], '#000000'], ['#000000', BASE['--alert']]];
+  const worst = Math.min(...THEMES.flatMap((t) => pairs.map(([a, b]) => ratio(colorIn(a, t), colorIn(b, t)))));
+  check('Textes lisibles dans les huit couleurs', worst >= 4.5, `contraste le plus faible : ${worst.toFixed(2)}:1`);
+  check('Opacité', panelOpacity(0.8, 100) === 1 && near(panelOpacity(0.8, 40), 0.4) && panelOpacity(0.8, 0) === panelOpacity(0.8, OPACITY.min), 'de 40 % à 100 %');
+  const old = mergeSettings('{"volume":30}', defaultSettings());
+  check('Anciens réglages : lavande à 80 %', old.theme === 'lavande' && old.opacity === 80 && themeOf('inconnu') === THEMES[0], 'inchangé');
 }
 
 console.log(failed ? `\n${failed} test(s) d'interface en échec` : "\nTous les tests d'interface passent");

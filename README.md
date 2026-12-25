@@ -269,6 +269,8 @@ au-dessus de l'image 3D (police Geist embarquée, aucune requête externe).
   alertes (choc, dégâts, moteur calé, « Débraye ! ») n'apparaissent que si elles sont vraies.
 - **Accueil, garage, circuits, pause** : la vraie scène 3D. Une session mise en pause se reprend
   exactement au même instant, même après un passage par le garage.
+- **Paramètres → Personnalisation** : huit couleurs d'interface et l'opacité des panneaux en piste
+  (80 % d'origine). Les couleurs se déduisent du dessin lavande dans `src/ui/themes.ts`.
 - **Paramètres** : chaque réglage agit aussitôt, avec la vraie courbe de réponse à côté. Les
   nouveaux (sensibilité, retour automatique, assistance de direction, zones mortes et progressivité
   des pédales) sont neutres d'origine : la conduite ne change pas tant qu'on n'y touche pas.
@@ -287,6 +289,7 @@ lecteurs d'écran, les textes se détachent assez du fond (4,5:1, ou 3:1 pour le
 réglages « moins d'animations » et « contraste élevé » du système sont respectés.
 
 ![Sur téléphone](docs/interface-telephone.jpg)
+![Personnalisation : Soleil, panneaux à 50 %](docs/interface-personnalisation.jpg)
 
 ## Commandes clavier (AZERTY, mêmes positions en QWERTY)
 
