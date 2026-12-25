@@ -19,6 +19,7 @@ import { LightShots } from './render/lightShots';
 import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
 import { Studio } from './render/studio';
 import { buildTrack } from './render/trackView';
+import { AmbientParticles } from './assets/environnement/ambiance/particules/ambient';
 import { TyreEffects } from './render/tyreEffects';
 import { loadRallyModel } from './vehicles/rallyHatch';
 import { Circuit } from './track/circuit';
@@ -53,7 +54,11 @@ const stage = { name: event.world ? `monde:${event.world.id}:${trackHash(event.w
 /** Les records restent par circuit (un monde modifié repart de zéro) ; avec la Rafale, ils sont à part. */
 const bestKey = def.id === 'tempete' ? stage.name : `${stage.name} · ${def.name}`;
 const scene = new GameScene($<HTMLCanvasElement>('view'), { quality: settings.quality, ambiance: settings.ambiance, resolution: settings.resolution / 100, cockpitFov: settings.fov });
-const track = buildTrack(circuit, Math.min(8, scene.renderer.capabilities.getMaxAnisotropy()));
+// Décor : modèles fabriqués par le code, ou fichiers modele.glb de la bibliothèque (?decor=glb).
+const decorSource = new URLSearchParams(location.search).get('decor') === 'glb' ? 'glb' : 'procedural';
+const track = buildTrack(circuit, Math.min(8, scene.renderer.capabilities.getMaxAnisotropy()), decorSource);
+track.environment.setQuality(scene.decor);
+const ambient = new AmbientParticles();
 scene.scene.add(track.group);
 const car = new Vehicle(CAR, circuit.ground);
 if (def.id === 'rafale') await loadRallyModel();
@@ -72,6 +77,8 @@ scene.dynamic.add(effects.group);
 // Reflets pris au-dessus de la grille, sans la voiture ni l'herbe 3D.
 scene.dynamic.add(view.group).add(track.tufts.group);
 scene.probe.set(circuit.samples[0].x, circuit.samples[0].y + 2.2, circuit.samples[0].z);
+// Le décor proche de la grille figure dans les reflets.
+track.environment.prime(scene.probe);
 scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
 controls.carLockDeg = CAR.steering.lockDeg;
@@ -569,6 +576,10 @@ function drawScene(dt: number): void {
   const near = circuit.samples[nearSample];
   if (Math.hypot(near.x - car.pos.x, near.z - car.pos.z) > 60) nearSample = circuit.nearest(car.pos.x, car.pos.z);
   track.tufts.update(nearSample);
+  track.environment.setQuality(scene.decor);
+  track.environment.update(scene.camera);
+  if (state === 'drive' && nearSample >= 0)
+    ambient.update(dt, scene.camera, track.biomes[nearSample], effects.particles, scene.effects.particles * scene.decor.density, (x, z) => circuit.ground.sample(x, z).y);
   effects.update(scene);
   scene.render(dt);
 }
@@ -611,4 +622,4 @@ setInterval(tick, 4);
 requestAnimationFrame(frame);
 
 // Accès de débogage depuis la console du navigateur (et pour les captures automatiques).
-(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, touch, hud, nav, game, studio, shots, pause, place };
+(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, ambient, touch, hud, nav, game, studio, shots, pause, place };

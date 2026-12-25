@@ -1,3 +1,5 @@
 node_modules
 dist
 data
+# Modèles GLB du décor : régénérés par `npm run assets:glb` (≈ 24 Mo, voir src/assets/environnement/README.md)
+src/assets/environnement/**/modele.glb

@@ -9,7 +9,9 @@
     "build": "vite build",
     "start": "vite build && vite preview --host",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/run.ts && tsx tests/terrain.ts && tsx tests/steering.ts && tsx tests/interface.ts && tsx tests/worlds.ts && tsx tests/effects.ts"
+    "test": "tsx tests/run.ts && tsx tests/terrain.ts && tsx tests/steering.ts && tsx tests/interface.ts && tsx tests/worlds.ts && tsx tests/effects.ts && tsx tests/environnement.ts",
+    "assets:planches": "node tools/environnement/build.mjs --sans-glb",
+    "assets:glb": "node tools/environnement/build.mjs"
   },
   "dependencies": {
     "three": "^0.180.0"

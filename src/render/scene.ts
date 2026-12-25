@@ -33,13 +33,15 @@ interface QualityLevel {
   /** Traces de pneus gardées (morceaux de 0,6 m au plus) et particules vivantes au plus. */
   marks: number;
   particles: number;
+  /** Décor de la bibliothèque : part des objets gardés, et facteur des distances d'affichage. */
+  decor: { density: number; distance: number };
 }
 
 const LEVELS: Record<Quality, QualityLevel> = {
-  low: { shadow: 1024, post: null, pixelRatio: 1.5, tufts: 0, sky: 512, marks: 5000, particles: 400 },
-  medium: { shadow: 2048, post: { samples: 2, ao: 0, bloom: 0.22 }, pixelRatio: 1.25, tufts: 1, sky: 1024, marks: 14000, particles: 1000 },
-  high: { shadow: 4096, post: { samples: 4, ao: 10, bloom: 0.22 }, pixelRatio: 1.5, tufts: 2, sky: 1024, marks: 24000, particles: 2000 },
-  ultra: { shadow: 4096, post: { samples: 4, ao: 18, bloom: 0.22 }, pixelRatio: 2, tufts: 3, sky: 2048, marks: 40000, particles: 3600 },
+  low: { shadow: 1024, post: null, pixelRatio: 1.5, tufts: 0, sky: 512, marks: 5000, particles: 400, decor: { density: 0.4, distance: 0.6 } },
+  medium: { shadow: 2048, post: { samples: 2, ao: 0, bloom: 0.22 }, pixelRatio: 1.25, tufts: 1, sky: 1024, marks: 14000, particles: 1000, decor: { density: 0.65, distance: 0.8 } },
+  high: { shadow: 4096, post: { samples: 4, ao: 10, bloom: 0.22 }, pixelRatio: 1.5, tufts: 2, sky: 1024, marks: 24000, particles: 2000, decor: { density: 0.9, distance: 1 } },
+  ultra: { shadow: 4096, post: { samples: 4, ao: 18, bloom: 0.22 }, pixelRatio: 2, tufts: 3, sky: 2048, marks: 40000, particles: 3600, decor: { density: 1, distance: 1.3 } },
 };
 
 interface AmbianceLevel extends SkyLook {
@@ -139,6 +141,11 @@ export class GameScene {
   /** Taille des touffes d'herbe voulue par la qualité (lue par la boucle de jeu). */
   get tuftRange(): number {
     return LEVELS[this.options.quality].tufts;
+  }
+
+  /** Densité et portée du décor voulues par la qualité. */
+  get decor(): { density: number; distance: number } {
+    return LEVELS[this.options.quality].decor;
   }
 
   /** Budget des effets de roues ; `load` baisse avec la résolution quand le GPU ne suit pas. */
