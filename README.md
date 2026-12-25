@@ -35,9 +35,10 @@ Tout tourne à **1000 pas par seconde**, en unités réelles (mètres, kilogramm
 | --- | --- |
 | Caisse | Corps rigide à 6 degrés de liberté, masse 1970 kg, vraies inerties, centre de gravité à 52 cm, 52 % sur l'avant |
 | Suspensions | 4 roues indépendantes : ressorts réglés par fréquence propre, amortisseurs compression/détente, butées, barres antiroulis |
-| Pneus | Formule de Pacejka par pneu, avant et arrière différents, adhérence combinée, sensibilité à la charge, longueurs de relaxation, chasse pneumatique qui s'effondre avant la limite, masse des roues et raideur verticale du pneu |
+| Pneus | Formule de Pacejka par pneu, avant et arrière différents, adhérence combinée, sensibilité à la charge, longueurs de relaxation (plus courtes près de la limite), chasse pneumatique qui s'effondre avant la limite, masse des roues et raideur verticale du pneu |
 | Direction | Chasse, inclinaison et déport du pivot ; le couple au volant est le moment de toutes les forces de contact autour du pivot, plus inertie, friction et assistance |
-| Roues | Inertie propre : patinage, blocage, ABS, frein à main |
+| Roues | Inertie propre : patinage, blocage, frein à main |
+| Freins | Pression qui monte en 30 ms, répartiteur arrière (sans ABS, l'avant bloque d'abord), ABS roue par roue qui relâche puis remet la pression autour du pic d'adhérence du sol, avec EBD |
 | Moteur | V8 biturbo : courbe de couple, temps de réponse du turbo, frein moteur, ralenti régulé, rupteur, **calage** et démarreur |
 | Transmission | Embrayage à friction (point de patinage), boîte 6 rapports **automatique, séquentielle ou en H**, différentiels autobloquants, 4 roues motrices ou propulsion |
 | Carrosserie | ~50 nœuds reliés par des poutres (à la manière de BeamNG) : la tôle plie au-delà de sa limite élastique, les zones d'écrasement absorbent l'énergie, l'avant enfoncé abîme le moteur, un choc près d'une roue fausse le parallélisme |
@@ -76,8 +77,8 @@ la physique.
 
 Surfaces livrées : asphalte, asphalte mouillé, asphalte gravillonné (route mixte), béton, vibreur,
 herbe, bac à graviers, gravier, terre, boue, sable, neige, glace. Mesures des tests
-(`tests/terrain.ts`, Tempête avec ABS, 80-0 km/h) : asphalte 23 m, gravillons 28 m, mouillé 32 m,
-gravier 36 m, neige 61 m, glace 211 m.
+(`tests/terrain.ts`, Tempête avec ABS, 80-0 km/h) : asphalte 24 m, gravillons 30 m, mouillé 35 m,
+gravier 35 m, neige 49 m, glace 175 m.
 
 ### Le format de piste (`src/track/trackData.ts`)
 
