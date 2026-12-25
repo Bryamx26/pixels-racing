@@ -9,7 +9,10 @@ import { Circuit, KERB_W, STEP, type Sample } from '../track/circuit';
 import { dirtRoadMaterial, roadMaterial, vergeMaterial } from './groundMaterial';
 import { seeded, tileFbm } from './noise';
 import { bannerTexture, boardTexture, groundTextures, kerbTexture, type GroundTextures } from './textures';
-import { buildTrees, GrassTufts, treeSpots } from './vegetation';
+import { biomeOf, placeEnvironment, type Biome } from '../assets/environnement/placement';
+import { AssetLibrary, type ModelSource } from '../assets/environnement/loader';
+import { EnvironmentLayer } from '../assets/environnement/scatter';
+import { GrassTufts } from './vegetation';
 
 class Strip {
   pos: number[] = [];
@@ -37,6 +40,10 @@ export interface TrackView {
   tufts: GrassTufts;
   /** Textures des sols, partagées avec les traces de pneus. */
   textures: GroundTextures;
+  /** Décor de la bibliothèque d'environnement (arbres, rochers, public…), à mettre à jour à chaque image. */
+  environment: EnvironmentLayer;
+  /** Milieu (forêt, terre, neige, asphalte) de chaque échantillon de piste. */
+  biomes: Biome[];
 }
 
 /** Trajectoire approchée (corde dans les virages) et gomme déposée, par échantillon. */
@@ -61,7 +68,7 @@ function racingLine(c: Circuit): { u: number[]; rubber: number[] } {
   return { u, rubber };
 }
 
-export function buildTrack(c: Circuit, anisotropy: number): TrackView {
+export function buildTrack(c: Circuit, anisotropy: number, decor: ModelSource = 'procedural'): TrackView {
   const root = new THREE.Group();
   root.name = 'Circuit';
   const S = c.samples;
@@ -92,9 +99,10 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
     const w = 1 - 0.35 * (l.wet ?? 0), a = 0.9;
     return [l.color[0] * w * a, l.color[1] * w * a, l.color[2] * w * a, a];
   };
+  // Décor : tout est placé d'un coup (déterministe), dessiné ensuite case par case.
+  const placements = placeEnvironment(c);
   // Ombre douce au pied des arbres, posée sur les sommets du terrain.
-  // En spéciale, la forêt borde la route.
-  const spots = treeSpots(c, rally ? 3600 : 2200);
+  const spots = placements.filter((p) => p.id === 'arbre' || p.id === 'sapin');
   // Colonnes de la chaussée : assez de sommets pour que l'usure varie en travers.
   // Colonnes de la chaussée en fraction de la demi-largeur (qui peut varier le long de la piste).
   const cols = rally ? [-1, -0.75, -0.5, -0.25, 0, 0.25, 0.5, 0.75, 1] : [-1, -0.5, 0, 0.5, 1];
@@ -266,17 +274,18 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
   root.add(buildBarrier(c.wallL, true), buildBarrier(c.wallR, false));
 
   // --- Décor --------------------------------------------------------------------------------------
-  root.add(buildTrees(spots));
+  // Arbres, rochers, public, obstacles de la piste… : bibliothèque d'environnement (instances, LOD).
+  const environment = new EnvironmentLayer(placements, new AssetLibrary(decor));
+  root.add(environment.group);
   const tufts = new GrassTufts(c);
   root.add(tufts.group);
   root.add(buildGantry(c));
-  if (c.props.length) root.add(buildProps(c));
   if (!rally) {
     root.add(buildGrandstand(c, -1, -260, 140));
     root.add(buildPits(c));
     root.add(buildBoards(c));
   }
-  return { group: root, tufts, textures: tex };
+  return { group: root, tufts, textures: tex, environment, biomes: c.samples.map((smp) => biomeOf(c, smp)) };
 }
 
 /**
@@ -316,38 +325,6 @@ function terrainCover(c: Circuit, tintOf: (id: SurfaceId) => [number, number, nu
     out = next;
   }
   return out;
-}
-
-/** Obstacles et décors de la piste : rochers, bottes de paille, cônes, troncs, panneaux. */
-function buildProps(c: Circuit): THREE.Group {
-  const g = new THREE.Group();
-  g.name = 'Obstacles';
-  const kinds: Record<string, { geo: THREE.BufferGeometry; mat: THREE.Material; lift: number; scale: (s: number) => [number, number, number]; tilt?: boolean }> = {
-    rock: { geo: new THREE.DodecahedronGeometry(1, 0), mat: new THREE.MeshStandardMaterial({ color: 0x77736c, roughness: 0.95, flatShading: true }), lift: 0.35, scale: (s) => [s, s * 0.75, s * 0.9] },
-    hay: { geo: new THREE.CylinderGeometry(1, 1, 1.2, 16), mat: new THREE.MeshStandardMaterial({ color: 0xc9a85a, roughness: 1 }), lift: 0.5, scale: (s) => [s, s, s], tilt: true },
-    cone: { geo: new THREE.ConeGeometry(0.5, 1.4, 14), mat: new THREE.MeshStandardMaterial({ color: 0xf26a1b, roughness: 0.6 }), lift: 0.7, scale: (s) => [s, s, s] },
-    log: { geo: new THREE.CylinderGeometry(1, 1.1, 6, 10), mat: new THREE.MeshStandardMaterial({ color: 0x5a4330, roughness: 1 }), lift: 1, scale: (s) => [s, 1, s], tilt: true },
-    sign: { geo: new THREE.BoxGeometry(0.1, 1, 1.4), mat: new THREE.MeshStandardMaterial({ color: 0xf2f2ee, roughness: 0.6 }), lift: 1.6, scale: (s) => [s, s, s] },
-  };
-  const m = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), p = new THREE.Vector3(), sc = new THREE.Vector3();
-  const rnd = seeded(707);
-  for (const [kind, k] of Object.entries(kinds)) {
-    const list = c.props.filter((pr) => pr.kind === kind);
-    if (!list.length) continue;
-    const im = new THREE.InstancedMesh(k.geo, k.mat, list.length);
-    list.forEach((pr, n) => {
-      const [sx, sy, sz] = k.scale(pr.size);
-      // Bottes et troncs couchés en travers de la route.
-      e.set(k.tilt ? Math.PI / 2 : 0, pr.heading + (kind === 'rock' ? rnd() * 6 : kind === 'hay' ? Math.PI / 2 : 0), 0, 'YXZ');
-      q.setFromEuler(e);
-      p.set(pr.x, pr.y + k.lift * pr.size, pr.z);
-      im.setMatrixAt(n, m.compose(p, q, sc.set(sx, sy, sz)));
-    });
-    im.castShadow = im.receiveShadow = true;
-    im.computeBoundingSphere();
-    g.add(im);
-  }
-  return g;
 }
 
 function buildBarrier(edge: { x: number; y: number; z: number }[], left: boolean): THREE.Group {
