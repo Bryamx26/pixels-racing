@@ -21,8 +21,6 @@ export interface CarDef {
   engine: string;
   topSpeed: number;
   zeroTo100: number;
-  /** Peinture unie au choix (faux : décoration fixe). */
-  paintable: boolean;
   cameras: { driver: { x: number; y: number; z: number }; hood: { x: number; y: number; z: number } };
   /** Position de la caméra pare-chocs (x, m). */
   bumperX: number;
@@ -39,7 +37,6 @@ export const CARS: Record<CarId, CarDef> = {
     engine: 'V8 biturbo',
     topSpeed: TOP_SPEED_KMH,
     zeroTo100: ZERO_TO_100_S,
-    paintable: true,
     cameras: VEHICLE_DATA.cameras,
     bumperX: 2.35,
     length: SPEC.length,
@@ -52,9 +49,8 @@ export const CARS: Record<CarId, CarDef> = {
     engine: '4 cylindres 1,6 l turbo',
     topSpeed: RAFALE_TOP_SPEED_KMH,
     zeroTo100: RAFALE_ZERO_TO_100_S,
-    paintable: false,
     cameras: RALLY_DATA.cameras,
-    bumperX: RALLY_SPEC.length / 2 - 0.12,
+    bumperX: RALLY_SPEC.length / 2 + 0.05,
     length: RALLY_SPEC.length,
   },
 };

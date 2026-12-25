@@ -157,14 +157,12 @@ forêt, 31 m de dénivelé, trois épingles et des lacets en descente) au volant
 On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture au garage.
 
 - **Rafale R5** (`src/vehicles/rallyHatch`, `src/physics/rafale.ts`) : compacte de rallye
-  cinq portes. La carrosserie est relevée sur la deuxième image envoyée (vues de côté, de dessus
-  et de face : pavillon étroit, calandre en bandeau, grille basse en nid d'abeille), la décoration
-  vient de la première planche (vues de côté, de dessus, de face et d'arrière), recalée sur les
-  essieux de la nouvelle caisse. La décoration est la planche
-  elle-même, pixel pour pixel, vitres comprises (bandeaux du pare-brise et de la lunette). Les
-  marques et logos sont remplacés par des sponsors fictifs de même style (`tools/livery/build_livery.py`
-  refait `livery.png`). Phares et feux sont de vraies optiques en relief (`lamps.ts`) : réflecteur,
-  projecteurs, signature LED, clignotants, feux de position, stop et recul, qui s'allument, et deux
+  cinq portes, copiée des cinq vues envoyées (côté, dessus, face, arrière, trois quarts), sans
+  marque ni logo. La carrosserie est sculptée par `tools/rafale/build_model.py` (contours relevés
+  en mètres, champ de distance, découpes des vitres, optiques, grilles et joints) et enregistrée
+  dans `model.bin`, que `model.ts` lit et complète par symétrie. Teinte unie, au choix au garage
+  parmi huit (gris d'origine, rouge, vert, bleu, jaune, orange, blanc, noir) ; chaque voiture garde
+  la sienne. Phares et feux s'allument vraiment (jour, clignotants, position, stop, recul), avec deux
   vrais faisceaux (croisement rabattu, route plus loin). Physique R5 : 1 230 kg, 1,6 l turbo
   de 303 ch et 420 N·m, séquentielle 5 rapports, 4 roues motrices à autobloquants, pneus terre,
   frein à main hydraulique, cage de sécurité dans l'habitacle.
@@ -287,7 +285,7 @@ src/track     génération du circuit
 src/render    scène Three.js, circuit, voiture déformable, caméras
 src/vehicles  modèles 3D : Tempête (sportSedan) et Rafale R5 (rallyHatch)
 src/cars.ts   fiches des voitures (physique, modèle, caméras, garage)
-tools/livery  construction de la décoration de la Rafale depuis la planche
+tools/rafale  sculpture de la carrosserie de la Rafale (model.bin)
 src/input     volant / manette / clavier, retour de force WebHID
 src/audio     sons synthétisés
 src/ui        tableau de bord, navigation, chronos, réglages, calibrage

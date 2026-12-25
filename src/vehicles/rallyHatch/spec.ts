@@ -1,6 +1,6 @@
 /**
- * Compacte de rallye cinq portes (catégorie R5 / Rally2), d'après les vues de côté, de dessus et
- * de face fournies par le joueur (deuxième image) : dimensions réelles, en mètres. L'empattement,
+ * Compacte de rallye cinq portes (catégorie R5 / Rally2), d'après les cinq vues fournies par
+ * le joueur : dimensions réelles, en mètres. L'empattement,
  * les voies et les roues ne changent pas (la physique est la même). Même repère que la Tempête :
  * origine au sol sous le centre de la voiture, x vers l'avant, y vers le haut, z vers la droite.
  */
@@ -14,9 +14,9 @@ export const RALLY_SPEC = {
   groundClearance: 0.17,
   trackFront: 1.6,
   trackRear: 1.6,
-  /** Jantes 18 pouces blanches à 16 branches, pneu à flanc moyen. */
+  /** Grandes jantes à 14 branches, pneu à flanc bas (vue de côté de l'image). */
   wheelRadius: 0.33,
-  rimRadius: 0.232,
+  rimRadius: 0.277,
   tyreWidth: 0.235,
   /** Masse mini réglementaire (avec pilote et copilote, 1 230 kg). */
   mass: 1230,
@@ -49,9 +49,9 @@ export const RALLY_DATA = {
   maxSteerAngle: 0.58,
   /** Points de caméra : siège baquet reculé et bas, conduite à gauche. */
   cameras: {
-    driver: { x: -0.42, y: 1.1, z: -0.36 },
+    driver: { x: -0.42, y: 1.06, z: -0.36 },
     cockpit: { x: -0.6, y: 1.16, z: -0.36 },
-    hood: { x: 0.95, y: 1.08, z: 0 },
+    hood: { x: 0.95, y: 1.02, z: 0 },
     front: { x: 2.8, y: 0.7, z: 0 },
     rear: { x: -2.9, y: 0.9, z: 0 },
     thirdPerson: { x: -6, y: 2.2, z: 0 },

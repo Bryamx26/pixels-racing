@@ -6,6 +6,7 @@ export default defineConfig({
   root: 'src',
   publicDir: 'public',
   base: './',
-  build: { outDir: '../dist', emptyOutDir: true },
+  // es2022 : main.ts attend le modèle de la voiture (await au premier niveau).
+  build: { target: 'es2022', outDir: '../dist', emptyOutDir: true },
   server: { host: true, port: 5173 },
 });

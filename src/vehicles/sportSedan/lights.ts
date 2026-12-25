@@ -23,6 +23,8 @@ export class SedanLights {
     realLights = false,
     /** Position du projecteur droit (le gauche est symétrique). */
     head: { x: number; y: number; z: number } = { x: 2.3, y: 0.66, z: 0.58 },
+    /** Lueur des feux éteints (1 : celle de la Tempête ; presque 0 : optiques fumées). */
+    private idle = 1,
   ) {
     if (realLights && parent) {
       for (const z of [-head.z, head.z]) {
@@ -68,17 +70,17 @@ export class SedanLights {
   }
 
   private apply(): void {
-    const m = this.m;
+    const m = this.m, idle = this.idle;
     // Feux de jour toujours allumés ; plus forts en croisement et en route.
     // Au-dessus de 1, le halo (bloom) prend le relais.
-    m.headLed.emissiveIntensity = this.headlights ? 7 : 3.2;
-    m.headBeam.emissiveIntensity = this.highBeam ? 16 : this.headlights ? 9 : 0.15;
-    m.tail.emissiveIntensity = this.headlights ? 2.6 : 0.6;
-    m.brake.emissiveIntensity = this.brake ? 9 : this.headlights ? 0.6 : 0.25;
-    m.reverse.emissiveIntensity = this.reverse ? 2.6 : 0.02;
+    m.headLed.emissiveIntensity = this.headlights ? 7 : 3.2 * idle;
+    m.headBeam.emissiveIntensity = this.highBeam ? 16 : this.headlights ? 9 : 0.15 * idle;
+    m.tail.emissiveIntensity = this.headlights ? 2.6 : 0.6 * idle;
+    m.brake.emissiveIntensity = this.brake ? 9 : this.headlights ? 0.6 : 0.25 * idle;
+    m.reverse.emissiveIntensity = this.reverse ? 2.6 : 0.02 * idle;
     const on = Math.floor(this.blink * 2.8) % 2 === 0;
-    m.turnL.emissiveIntensity = (this.turn === 'left' || this.turn === 'hazard') && on ? 3 : 0.05;
-    m.turnR.emissiveIntensity = (this.turn === 'right' || this.turn === 'hazard') && on ? 3 : 0.05;
+    m.turnL.emissiveIntensity = (this.turn === 'left' || this.turn === 'hazard') && on ? 3 : 0.05 * idle;
+    m.turnR.emissiveIntensity = (this.turn === 'right' || this.turn === 'hazard') && on ? 3 : 0.05 * idle;
     for (const s of this.spots) {
       s.intensity = this.highBeam ? 420 : this.headlights ? 230 : 0;
       s.angle = this.highBeam ? 0.4 : 0.34;

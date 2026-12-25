@@ -1,5 +1,5 @@
-/** Images importées par Vite : l'import donne l'adresse du fichier. */
-declare module '*.png' {
+/** Fichiers importés par Vite : l'import donne l'adresse du fichier. */
+declare module '*.bin?url' {
   const url: string;
   export default url;
 }
