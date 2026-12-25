@@ -240,7 +240,11 @@ function drive(t: TrackData, kmh: number, spec: CarSpec = RAFALE) {
     const err = vmax - car.speed;
     // Hors de sa trajectoire, le pilote lève le pied le temps de revenir.
     const sNow = c.samples[idx], wide = Math.abs((car.pos.x - sNow.x) * sNow.rx + (car.pos.z - sNow.z) * sNow.rz) > 1.5 ? 0.25 : 1;
-    car.update(DT, { ...NO_INPUT, steer: Math.max(-1, Math.min(1, ang * 1.4)), throttle: err > 0 ? Math.min(1, err * 0.3) * wide : 0, brake: err < -1 ? Math.min(1, -err * 0.12) : 0 });
+    // Il contre-braque un peu quand l'arrière glisse, comme un pilote : sans cela, sa trajectoire
+    // dépendait du hasard (1 % de frein en plus ou en moins suffisait à le faire sortir).
+    const beta = car.speed > 3 ? Math.atan2(car.vel.dot(car.right), car.vel.dot(car.forward)) : 0;
+    const counter = (beta / RAFALE.steering.maxAngle) * 0.3 * (900 / RAFALE.steering.lockDeg);
+    car.update(DT, { ...NO_INPUT, steer: Math.max(-1, Math.min(1, ang * 1.4 + counter)), throttle: err > 0 ? Math.min(1, err * 0.3) * wide : 0, brake: err < -1 ? Math.min(1, -err * 0.12) : 0 });
     t += DT;
     const off = car.wheels.every((w) => !w.contact);
     air = off ? air + DT : 0;

@@ -66,7 +66,7 @@ export const RAFALE: CarSpec = {
     inertia: 0.04, damping: 0.2, friction: 0.2, assistLow: 9, assistHigh: 5.5,
   },
   // Frein à main hydraulique de rallye : il bloque l'arrière d'un coup.
-  brakes: { front: 1500, rear: 1000, handbrake: 2600 },
+  brakes: { front: 1500, rear: 1000, handbrake: 2600, rearKnee: 0.45, rearSlope: 0.6, lag: 0.03 },
   engine: {
     torqueCurve: [
       [900, 160],

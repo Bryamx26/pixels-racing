@@ -86,6 +86,20 @@ export class Tyre {
   }
 
   /** Adhérence disponible pour une charge (N) et une surface (grip relatif). */
+  /** Glissement longitudinal (ratio) qui donne le pic d'adhérence à cette charge. */
+  peakKappa(fz: number, peakScale = 1): number {
+    return this.p.peakSlip * peakScale * clampLoad(0.85 + 0.15 * (fz / this.p.loadRef));
+  }
+
+  /**
+   * Part de la longueur de relaxation qui reste quand le pneu travaille (modèle à brosse) : seule
+   * la partie avant de l'aire de contact adhère encore et se déforme, l'arrière glisse déjà. Plus
+   * le pneu approche de la limite, plus sa force suit vite un coup de volant ou de frein.
+   */
+  static relaxScale(slip: number): number {
+    return 0.35 + 0.65 * Math.exp(-slip * slip);
+  }
+
   maxForce(fz: number, grip: number): number {
     const { mu, loadRef, loadSens } = this.p;
     const m = mu * Math.max(0.6, 1 - loadSens * (fz / loadRef - 1));

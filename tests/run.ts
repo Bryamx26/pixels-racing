@@ -57,6 +57,34 @@ const reach = (car: Vehicle, kmh: number) => run(car, 60, { throttle: 1 }, () =>
   const d = car.pos.x - x0;
   check('Freinage 100-0 (ABS)', d > 30 && d < 42, `${d.toFixed(1)} m`);
 }
+// 3 bis. Freins sans ABS : le répartiteur fait bloquer l'avant avant l'arrière, et un freinage
+// appuyé en courbe ne fait pas partir la voiture en tête-à-queue.
+{
+  const noAbs = () => {
+    const car = newCar();
+    car.assists = { ...car.assists, abs: false };
+    reach(car, 100);
+    return car;
+  };
+  let car = noAbs(), frontFirst = false, rearFirst = false;
+  run(car, 4, { brake: 1 }, () => {
+    const f = car.wheels[0].omega < 1, r = car.wheels[2].omega < 1;
+    if (r && !frontFirst) rearFirst = true;
+    if (f && !rearFirst) frontFirst = true;
+    return f || r;
+  });
+  check('Sans ABS : l\'avant bloque d\'abord', frontFirst && !rearFirst, frontFirst ? 'roues avant' : 'roues arrière');
+  let worst = 0;
+  for (const brake of [0.6, 0.8, 1]) {
+    car = noAbs();
+    run(car, 3, { steer: 0.07, throttle: 0.35, hands: 'position' });
+    run(car, 3, { steer: 0.07, brake, hands: 'position' }, () => {
+      worst = Math.max(worst, Math.abs(Math.atan2(car.vel.dot(car.right), car.vel.dot(car.forward))));
+      return car.speed < 3;
+    });
+  }
+  check('Sans ABS : freinage appuyé en courbe', worst < 0.2, `dérive maxi ${((worst * 180) / Math.PI).toFixed(1)}°`);
+}
 // 4. Virage stabilisé : accélération latérale maxi.
 {
   const car = newCar();

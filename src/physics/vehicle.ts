@@ -115,6 +115,9 @@ export interface WheelState {
   /** Couple moteur reçu, couple de frein (N·m). */
   driveTorque: number;
   brakeTorque: number;
+  /** Pression de frein à l'étrier (0..1) et plafond imposé par l'ABS (0..1). */
+  pressure: number;
+  absCap: number;
   /** Pincement dû aux chocs (rad). */
   toe: number;
   /** Vitesse verticale absolue du moyeu (m/s, le long de l'axe de la caisse). */
@@ -258,6 +261,8 @@ export class Vehicle {
         slideSpeed: 0,
         driveTorque: 0,
         brakeTorque: 0,
+        pressure: 0,
+        absCap: 1,
         toe: 0,
         hubVel: 0,
         twist: 0,
@@ -274,7 +279,8 @@ export class Vehicle {
     this.vel = new V3();
     this.angVel = new V3();
     for (const w of this.wheels) {
-      w.omega = w.kappa = w.alpha = w.hubVel = w.twist = 0;
+      w.omega = w.kappa = w.alpha = w.hubVel = w.twist = w.pressure = 0;
+      w.absCap = 1;
     }
     this.steerInput = this.steerVel = this.steerTorque = this.handTorque = 0;
     clearForces(this.steerForces);
@@ -644,11 +650,25 @@ export class Vehicle {
       f.set(f.x / fl, f.y / fl, f.z / fl);
       const r = c.r.crossOf(f, c.n);
       w.driveTorque = wheelDrive * driven[i] + lockT[i];
-      // Freins (répartis), frein à main sur l'arrière, ABS.
+      // Freins : pédale → pression (montée non instantanée) → répartiteur arrière → ABS → étrier.
       const pedal = this.assists.gearbox === 'auto' && this.gear < 0 ? input.throttle : input.brake;
-      let tb = pedal * (w.front ? spec.brakes.front : spec.brakes.rear);
-      if (!w.front) tb += input.handbrake * spec.brakes.handbrake;
-      if (this.assists.abs && w.kappa < -0.11 && input.handbrake < 0.1 && Math.abs(speedX) > 2) tb *= 0.35;
+      const br = spec.brakes;
+      // Avec l'ABS, le répartiteur électronique (EBD) laisse passer toute la pression arrière et
+      // l'ABS surveille chaque roue ; sans lui, c'est le limiteur mécanique qui protège l'arrière.
+      const valve = !w.front && !this.assists.abs && pedal > br.rearKnee;
+      const line = valve ? br.rearKnee + (pedal - br.rearKnee) * br.rearSlope : pedal;
+      let p = w.pressure + (line - w.pressure) * (1 - Math.exp(-dt / br.lag));
+      // ABS : il lit le glissement de chaque roue. Au-delà du pic d'adhérence, il relâche vite la
+      // pression ; revenu sous le pic, il la remet plus doucement. D'où les pulsations d'un vrai ABS.
+      if (this.assists.abs && w.contact && input.handbrake < 0.1 && Math.abs(speedX) > 2 && p > 0.02) {
+        const n = -w.kappa / tyre.peakKappa(w.load, sf.peakScale);
+        if (n > 1.5) w.absCap = Math.max(0, Math.min(w.absCap, p) - dt / 0.15);
+        else if (n < 1.1) w.absCap = Math.min(1, w.absCap + dt / 0.1);
+      } else w.absCap = Math.min(1, w.absCap + dt / 0.05);
+      w.pressure = p;
+      if (p > w.absCap) p = w.absCap;
+      let tb = p * (w.front ? br.front : br.rear);
+      if (!w.front) tb += input.handbrake * br.handbrake;
       w.brakeTorque = tb;
       w.kingpinTorque = 0;
 
@@ -663,8 +683,11 @@ export class Vehicle {
         const absVx = Math.abs(vx);
         // Glissements relaxés (semi-implicite : stable même à l'arrêt).
         const slipVel = w.omega * R - vx;
-        w.kappa = clamp((w.kappa + (dt * slipVel) / tp.relaxLong) / (1 + (dt * absVx) / tp.relaxLong), -4, 4);
-        w.alpha = clamp((w.alpha + (dt * vy) / tp.relaxLat) / (1 + (dt * absVx) / tp.relaxLat), -3, 3);
+        // Près de la limite, la longueur de relaxation raccourcit : le pneu répond plus vite.
+        const relax = Tyre.relaxScale(w.slip);
+        const rl = tp.relaxLong * relax, rt = tp.relaxLat * relax;
+        w.kappa = clamp((w.kappa + (dt * slipVel) / rl) / (1 + (dt * absVx) / rl), -4, 4);
+        w.alpha = clamp((w.alpha + (dt * vy) / rt) / (1 + (dt * absVx) / rt), -3, 3);
         const { grip, lateral } = surfaceGrip(sf, tp.loose, w.kappa, absVx);
         tyre.forces(w.load, w.kappa, w.alpha, grip, this.tmp, sf.peakScale, lateral);
         let fx = this.tmp.fx, fy = this.tmp.fy;
