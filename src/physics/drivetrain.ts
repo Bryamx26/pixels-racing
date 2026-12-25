@@ -50,6 +50,11 @@ export class Engine {
     this.omega = spec.idleRpm / RPM;
   }
 
+  /** Démarreur en action (pour le son). */
+  get cranking(): boolean {
+    return this.starting > 0;
+  }
+
   get rpm(): number {
     return this.omega * RPM;
   }

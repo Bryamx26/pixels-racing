@@ -3,6 +3,7 @@
  * Le rendu et la simulation ne connaissent que ces fiches : ajouter une voiture, c'est ajouter
  * une entrée ici.
  */
+import { I4_RALLY, V8_CROSSPLANE, type EngineProfile } from './audio/profiles';
 import type { CarSpec } from './physics/tempete';
 import { TEMPETE, TOP_SPEED_KMH, ZERO_TO_100_S } from './physics/tempete';
 import { RAFALE, RAFALE_TOP_SPEED_KMH, RAFALE_ZERO_TO_100_S } from './physics/rafale';
@@ -28,6 +29,8 @@ export interface CarDef {
   length: number;
   /** Largeur des pneus (m), pour leurs traces. */
   tyreWidth: number;
+  /** Signature sonore (moteur, échappement, boîte). */
+  sound: EngineProfile;
 }
 
 export const CARS: Record<CarId, CarDef> = {
@@ -43,6 +46,7 @@ export const CARS: Record<CarId, CarDef> = {
     bumperX: 2.35,
     length: SPEC.length,
     tyreWidth: SPEC.tyreWidth,
+    sound: V8_CROSSPLANE,
   },
   rafale: {
     id: 'rafale',
@@ -56,6 +60,7 @@ export const CARS: Record<CarId, CarDef> = {
     bumperX: RALLY_SPEC.length / 2 + 0.05,
     length: RALLY_SPEC.length,
     tyreWidth: RALLY_SPEC.tyreWidth,
+    sound: I4_RALLY,
   },
 };
 

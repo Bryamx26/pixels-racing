@@ -251,6 +251,36 @@ au sol : vers l'arrière quand la roue patine, vers l'avant quand elle est bloqu
 
 ![Dérive sur la neige](docs/effets-neige.jpg)
 
+## Le son (src/audio)
+
+Aucun fichier son : tout est synthétisé dans un AudioWorklet, échantillon par échantillon, à partir
+de la physique. Le même code tourne sous Node pour les tests et les extraits.
+
+- **Moteur** (`dsp/engine.ts`) : synthèse « physiquement informée » (Baldan et al., 2015). Chaque
+  cylindre lâche une bouffée de gaz à l'ouverture de sa soupape d'échappement, au bon angle de
+  vilebrequin ; les bouffées traversent des tubes (guides d'ondes avec réflexion au bout ouvert),
+  le silencieux, puis rayonnent. Le grondement irrégulier du V8 vient de son vilebrequin croisé
+  (chaque ligne reçoit ses allumages à 180°, 270°, 180°, 90°), pas d'un effet. Admission, bloc,
+  distribution, turbo (sifflement, décharge « pschitt » ou pompage sous anti-lag), retours de flamme
+  à la levée de pied et au rupteur (carburant imbrûlé), démarreur, sifflement de boîte (fort sur la
+  boîte à crabots de la Rafale), claquement des rapports.
+- **Pneus** (`dsp/tyres.ts`) : roulement et résonance de la cavité du pneu, crissement au-delà du pic
+  d'adhérence (plus grave roue bloquée), grains écrasés, cailloux qui sonnent dans les passages de
+  roue, eau, boue, grain de la route mesuré par la suspension, chocs et talonnages. Ce que chaque sol
+  fait entendre : `surfaceSound.ts` (champ facultatif `sound` dans `SURFACES`).
+- **Caisse** (`dsp/body.ts`) : vent, chocs (grave sourd, modes de tôle tirés au sort, verre),
+  frottement de tôle.
+- **Mélange** (`dsp/carSynth.ts`) : selon la caméra. Dehors, l'échappement domine ; dans l'habitacle,
+  la caisse filtre le dehors (insonorisation propre à chaque voiture : `cabinDamping`) et l'on entend
+  l'admission, la mécanique et la boîte.
+- **Signature d'une voiture** (`profiles.ts`, champ `sound` de `cars.ts`) : angles d'allumage,
+  lignes d'échappement, longueur des tubes, silencieux, turbo, pignons.
+- La sonde (`frame.ts`) lit la voiture à chaque pas de physique, en lecture seule : la conduite est
+  identique au bit près (`tests/audio.ts`).
+
+`npm run audio:extraits` rend des extraits WAV/MP3 dans `tools/audio/out/` (la voiture roule sous
+Node, au pilote automatique sur deux pistes).
+
 ## Téléphone et tablette
 
 Les commandes tactiles apparaissent toutes seules : volant à tourner au doigt (ou flèches, ou
@@ -310,10 +340,12 @@ src/vehicles  modèles 3D : Tempête (sportSedan) et Rafale R5 (rallyHatch)
 src/cars.ts   fiches des voitures (physique, modèle, caméras, garage)
 tools/rafale  sculpture de la carrosserie de la Rafale (model.bin)
 src/input     volant / manette / clavier, retour de force WebHID
-src/audio     sons synthétisés
+src/audio     son synthétisé dans un AudioWorklet (moteur, pneus, caisse, mélange selon la caméra)
+tools/audio   extraits sonores rendus sous Node (npm run audio:extraits)
 src/ui        tableau de bord, navigation, chronos, réglages, calibrage
 src/ui/screens  un module par écran
 src/editor    éditeur de mondes (plan, profil, panneau) ; mondes enregistrés : src/track/worlds.ts
 tests         run.ts (physique), steering.ts (direction et retour de force), interface.ts (chronos,
-              réglages, touches, reprise de session), worlds.ts (éditeur et mondes enregistrés), effects.ts (traces et particules)
+              réglages, touches, reprise de session), worlds.ts (éditeur et mondes enregistrés), effects.ts (traces et particules),
+              audio.ts (son)
 ```

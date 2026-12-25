@@ -3,20 +3,19 @@
  * Boucle : commandes → physique (1000 Hz) → retour de force, son → rendu.
  * Les écrans (src/ui/screens) agissent sur le jeu à travers l'objet `game`.
  */
+import { SoundProbe, type Listener } from './audio/frame';
 import { Sound } from './audio/sound';
 import { keyLabel, wheelLabel } from './input/bindings';
 import { WheelFfb } from './input/ffb';
 import { Controls, isWheelPad, pads } from './input/controls';
 import { TouchControls } from './input/touch';
-import { RPM } from './physics/math';
 import { carDef, type CarId } from './cars';
-import { SURFACES } from './physics/ground';
 import { surfaceFfb } from './physics/surfaceFfb';
 import type { Road } from './input/ffbEffects';
 import { NO_INPUT, Vehicle, type DriverInput, type VehicleState } from './physics/vehicle';
 import { CarView } from './render/carView';
 import { LightShots } from './render/lightShots';
-import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
+import { CAMERA_MODES, CAMERA_NAMES, GameScene, type CameraMode } from './render/scene';
 import { Studio } from './render/studio';
 import { buildTrack } from './render/trackView';
 import { AmbientParticles } from './assets/environnement/ambiance/particules/ambient';
@@ -87,7 +86,17 @@ controls.touch = touch;
 const ffb = new WheelFfb();
 ffb.range = CAR.steering.lockDeg;
 void ffb.resume();
-const sound = new Sound();
+const sound = new Sound(def.sound);
+// Le son suit chaque pas de physique (lecture seule), après les traces de pneus.
+const soundProbe = new SoundProbe(car);
+{
+  const before = car.onStep;
+  car.onStep = (dt) => {
+    before?.(dt);
+    soundProbe.step(dt);
+  };
+}
+const LISTENERS: Record<CameraMode, Listener> = { chase: 'exterior', far: 'far', cockpit: 'cockpit', hood: 'front', bumper: 'front' };
 const hud = new Hud(circuit, CAR.engine.redline, CAR.gearbox.gears.length);
 const forces = new ForcePanel();
 const nav = new Nav();
@@ -526,27 +535,7 @@ const cost = { hud: 0 };
 function driveFrame(dt: number): void {
   const e = car.engine;
   ffb.setLeds((e.rpm - 5000) / (CAR.engine.redline - 5000), e.rpm > CAR.engine.redline - 100);
-  let slide = 0, rough = 0, kerb = false;
-  for (const w of car.wheels) {
-    slide += w.slideSpeed;
-    if (!w.contact) continue;
-    if (w.front) rough = Math.max(rough, SURFACES[w.surface].rough);
-    kerb ||= w.surface === 1;
-  }
-  sound.update({
-    rpm: e.rpm,
-    load: car.throttleOut,
-    boost: e.boost,
-    running: e.running || e.omega * RPM > 300,
-    speed: car.vel.length(),
-    slide,
-    rough,
-    kerb,
-    scrape: car.scrape,
-    impact: impactPeak,
-    grind: car.grinding,
-    limiter: e.limiting,
-  });
+  sound.update(soundProbe.read(dt, impactPeak, LISTENERS[scene.mode]));
   impactPeak = 0;
   if (coDriver && nearSample >= 0) coDriver.update(nearSample, car.speed);
   if (noteTimer > 0 && (noteTimer -= dt) <= 0) $('paceNote').hidden = true;
@@ -622,4 +611,4 @@ setInterval(tick, 4);
 requestAnimationFrame(frame);
 
 // Accès de débogage depuis la console du navigateur (et pour les captures automatiques).
-(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, ambient, touch, hud, nav, game, studio, shots, pause, place };
+(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, ambient, touch, hud, nav, game, studio, shots, pause, place, sound };

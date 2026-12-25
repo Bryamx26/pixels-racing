@@ -4,6 +4,7 @@
  * a→b regarde la piste). Les roues et la carrosserie
  * l'interrogent des milliers de fois par seconde, d'où la grille.
  */
+import type { SurfaceSound } from '../audio/surfaceSound';
 
 /**
  * Surfaces intégrées. Leur numéro est l'indice dans `SURFACES` ; il est enregistré dans les
@@ -119,6 +120,8 @@ export interface SurfaceInfo {
   look?: SurfaceLook;
   /** Traces et particules (voir SurfaceFx). Sans ce champ, elles sont déduites de `loose` et `look`. */
   fx?: SurfaceFx;
+  /** Sons sous le pneu (voir audio/surfaceSound.ts). Sans ce champ, ils sont déduits de la surface. */
+  sound?: SurfaceSound;
 }
 
 /** Bruit de valeur lissé, −1..1, longueur d'onde ≈ 2 unités (identique à relief.ts, sans import circulaire). */
