@@ -64,10 +64,19 @@ export interface CarSpec {
     assistHigh: number;
   };
   brakes: {
-    /** Couple de freinage maxi par roue (N·m). */
+    /** Couple de freinage maxi par roue (N·m), à pleine pression. */
     front: number;
     rear: number;
     handbrake: number;
+    /**
+     * Limiteur de pression arrière (répartiteur) : au-delà de `rearKnee` (part de la pression
+     * maxi), la pression arrière ne monte plus qu'à `rearSlope` de celle de l'avant. Le poids passe
+     * sur l'avant au freinage : sans lui, les roues arrière bloqueraient les premières.
+     */
+    rearKnee: number;
+    rearSlope: number;
+    /** Temps de montée de la pression dans le circuit (s). */
+    lag: number;
   };
   engine: EngineSpec;
   gearbox: GearboxSpec;
@@ -114,7 +123,7 @@ export const TEMPETE: CarSpec = {
     maxAngle: 0.6, lockDeg: 900, ackermann: 0.6, caster: 0.115, kingpin: 0.2, casterTrail: 0.028, scrub: 0.008,
     inertia: 0.05, damping: 0.22, friction: 0.22, assistLow: 11, assistHigh: 6.5,
   },
-  brakes: { front: 2600, rear: 1500, handbrake: 2400 },
+  brakes: { front: 2600, rear: 1500, handbrake: 2400, rearKnee: 0.35, rearSlope: 0.4, lag: 0.03 },
   engine: {
     torqueCurve: [
       [800, 320],

@@ -197,7 +197,8 @@ export class Hud {
     s.hasTcs(a.tcs);
     let locking = false, spinning = false;
     for (const w of car.wheels) {
-      locking ||= w.brakeTorque > 0 && w.kappa < -0.11;
+      // Voyant ABS : allumé quand l'ABS retient la pression d'une roue.
+      locking ||= w.absCap < w.pressure - 0.02;
       spinning ||= w.kappa > 0.12;
     }
     s.abs(locking && kmh > 7);
