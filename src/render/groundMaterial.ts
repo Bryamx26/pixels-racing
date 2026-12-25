@@ -109,6 +109,8 @@ export function roadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE.Mes
         float lane = step(0.0, u) * 0.07;
         float strip = h1(floor(s / 170.0) + 3.0) * 0.16;
         col *= 0.84 + lane + strip + (m1.r - 0.5) * 0.3 + (m2.g - 0.5) * 0.2 + (m3.a - 0.5) * 0.1;
+        // Nuances de l'enrobé : plus chaud là où le liant domine, plus froid là où les granulats affleurent.
+        col *= mix(vec3(1.03, 1.0, 0.96), vec3(0.97, 0.99, 1.03), smoothstep(0.3, 0.7, m1.a * 0.6 + m2.b * 0.4));
         col = mix(col, col * vec3(1.16, 1.12, 1.04), wear * smoothstep(0.4, 0.75, m1.g));
         // Réparations : rectangles d'enrobé plus récent, bordés d'un joint de bitume.
         float cell = floor(s / 16.0), r = h1(cell);
@@ -222,8 +224,13 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
         float part = vTint.a * clamp(0.8 + (m2.g - 0.5) * 0.6 + n.z * 0.2, 0.0, 1.0);
         vec3 tc = vTint.rgb / max(vTint.a, 1e-3);
         float lum = dot(col, vec3(0.3, 0.59, 0.11));
-        col = mix(col, tc * mix(lum / 0.2, 1.0, 0.6), part);
-        rough = mix(rough, 0.8, part);
+        // Couleur très claire = neige : on prend la texture de neige, poudreuse (bosselée, mate).
+        float snowy = smoothstep(0.7, 0.8, min(tc.r, min(tc.g, tc.b)));
+        vec4 sn = matter(4.0, 2.2, m2.b);
+        vec3 over = mix(tc * mix(lum / 0.2, 1.0, 0.6), sn.rgb * (0.96 + m1.r * 0.06), snowy);
+        col = mix(col, over, part);
+        n = mix(n, slope(4.0, 2.2), part * snowy);
+        rough = mix(rough, mix(0.8, sn.a, snowy), part);
         diffuseColor.rgb *= col * mix(0.6, 1.1, n.z) * mix(vVerge.w, 1.0, part * 0.5);
         gRough = rough;
         gSlope = vec4(n.xy, 0.0, bump);
@@ -259,18 +266,22 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
         vec4 dirt = matter(3.0, 2.4, m2.r);
         vec4 grav = matter(2.0, 1.1, m2.g);
         vec3 nD = slope(3.0, 2.4), nG = slope(2.0, 1.1);
-        // Ornières : les deux traces de roues de part et d'autre de la trajectoire.
+        // Ornières : les deux traces de roues de part et d'autre de la trajectoire (pas sur l'accotement).
+        float side = smoothstep(hw - 0.2, hw + 0.6, abs(u));
         float dl = u - vLine.x + (m3.r - 0.5) * 0.6;
-        float ruts = exp(-pow((abs(dl) - 0.8) / 0.38, 2.0)) * (0.55 + 0.45 * vLine.y);
-        // Graviers : au milieu, entre les traces, et en bourrelet le long des bords.
-        float edge = smoothstep(hw - 1.4, hw - 0.1, abs(u) + (m2.a - 0.5) * 0.8);
-        float g = clamp(0.3 + 0.55 * edge + (m1.g - 0.5) * 0.6 + (m3.a - 0.5) * 0.4 - ruts * 0.75, 0.0, 1.0);
+        float ruts = exp(-pow((abs(dl) - 0.8) / 0.38, 2.0)) * (0.55 + 0.45 * vLine.y) * (1.0 - side);
+        // Graviers roulés : au milieu, entre les traces, et éparpillés vers les bords et l'accotement,
+        // en nappe irrégulière (pas en bourrelet) : la route se prolonge sur les côtés.
+        float edge = smoothstep(hw - 1.6, hw + 0.4, abs(u) + (m2.a - 0.5) * 1.2);
+        float g = clamp(0.2 + 0.3 * edge + (m1.g - 0.5) * 0.7 + (m3.a - 0.5) * 0.5 - ruts * 0.75, 0.0, 1.0);
         g = smoothstep(0.25, 0.75, g + (nG.z - nD.z) * 0.4);
         vec3 col = mix(dirt.rgb * vec3(1.1, 1.0, 0.9), grav.rgb, g);
         // Terre tassée des traces : plus sombre et plus lisse ; poussière claire ailleurs.
         col *= 1.0 - ruts * 0.28;
         col *= 0.88 + (m1.r - 0.5) * 0.3 + (m2.b - 0.5) * 0.12;
         col = mix(col, col * vec3(1.18, 1.1, 0.98), smoothstep(0.55, 0.85, m1.a) * (1.0 - ruts));
+        // Accotement : terre moins tassée, un peu plus sombre et plus rugueuse.
+        col *= 1.0 - side * 0.08;
         vec3 n = mix(nD, nG, g);
         float rough = mix(dirt.a, grav.a, g) * (1.0 - ruts * 0.1);
         // Matière (gravier, boue, sable, neige) : couleur, eau dans les ornières, neige tassée.
@@ -278,14 +289,20 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
         float wet = uWet * (0.6 + 0.4 * ruts);
         col *= 1.0 - 0.4 * wet;
         rough = mix(rough, 0.25, wet * ruts);
-        // Neige : blanche entre les traces, tassée et grise dans les ornières, terre qui perce.
-        float cover = uSnow * clamp(1.0 - ruts * 0.45 + (m2.g - 0.5) * 0.3, 0.0, 1.0);
-        vec3 snowCol = mix(vec3(0.9, 0.92, 0.96), vec3(0.66, 0.68, 0.72), ruts) * (0.92 + m1.r * 0.12);
+        // Neige : poudreuse et très blanche entre les traces et sur les bords, tassée, gris bleuté
+        // et plus lisse dans les ornières, avec les sculptures des pneus ; la terre perce à peine.
+        vec4 sn = matter(4.0, 2.0, m2.b);
+        vec3 nS = slope(4.0, 2.0);
+        float packed = clamp(ruts * 1.2 + (m3.g - 0.5) * 0.3, 0.0, 1.0);
+        float tread = smoothstep(0.35, 0.5, abs(fract(s * 2.6 + sign(dl) * u * 0.8) - 0.5)) * packed * 0.06;
+        vec3 snowCol = sn.rgb * mix(vec3(1.0), vec3(0.8, 0.83, 0.88), packed) * (0.95 + m1.r * 0.08) * (1.0 - tread);
+        float cover = uSnow * clamp(1.0 - packed * 0.08 + (m2.g - 0.5) * 0.25, 0.0, 1.0);
         col = mix(col, snowCol, cover);
-        rough = mix(rough, mix(0.75, 0.45, ruts), cover);
+        n = mix(n, nS * vec3(mix(1.0, 0.4, packed), mix(1.0, 0.4, packed), 1.0), cover);
+        rough = mix(rough, mix(sn.a, 0.42, packed), cover);
         diffuseColor.rgb *= col * mix(0.68, 1.08, n.z);
         gRough = clamp(rough, uWet > 0.0 || uSnow > 0.0 ? 0.2 : 0.55, 1.0);
-        gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts) * (1.0 - 0.6 * cover));
+        gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts) * (1.0 - 0.3 * cover));
       }
     `,
     lookUniforms(look),

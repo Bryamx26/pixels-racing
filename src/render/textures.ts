@@ -18,7 +18,8 @@ function canvas(size: number, draw: (g: CanvasRenderingContext2D, s: number) => 
 }
 
 /** Couches des textures de sol (tableaux de textures de `groundTextures`). */
-export const LAYER = { asphalt: 0, grass: 1, gravel: 2, dirt: 3 } as const;
+export const LAYER = { asphalt: 0, grass: 1, gravel: 2, dirt: 3, snow: 4 } as const;
+const LAYERS = 5;
 
 export interface GroundTextures {
   /** Couleur (RVB) et rugosité (A), une couche par sol. */
@@ -35,7 +36,7 @@ const clamp255 = (v: number) => Math.max(0, Math.min(255, v));
 /** Fabrique les textures PBR tuilables des sols (aucun fichier image à télécharger). */
 export function groundTextures(anisotropy: number): GroundTextures {
   const px = SIZE * SIZE;
-  const albedo = new Uint8Array(px * 4 * 4), normal = new Uint8Array(px * 4 * 4);
+  const albedo = new Uint8Array(px * 4 * LAYERS), normal = new Uint8Array(px * 4 * LAYERS);
 
   const layer = (index: number, height: Float32Array, bump: number, shade: (k: number, h: number) => [number, number, number, number]) => {
     const o = index * px * 4;
@@ -113,19 +114,49 @@ export function groundTextures(anisotropy: number): GroundTextures {
       return [l * (1.02 + warm * 0.05), l * 0.975, l * (0.92 - warm * 0.09), 0.9];
     });
   }
-  // Terre (tuile de 2,6 m) : grumeaux, petites pierres, teinte brune irrégulière.
+  // Terre de rallye (tuile de 2,6 m, 5 mm par pixel) : terre tassée au grain fin, craquelée par
+  // endroits, semée de petits cailloux (5 à 20 mm) de teintes variées, enfoncés dans la terre.
   {
     const base = tileFbm(SIZE, 7, 6, 41, 0.62), fine = tileFbm(SIZE, 70, 3, 42), peb = tileCells(SIZE, 60, 43);
+    const grit = tileCells(SIZE, 150, 44), tone = tileFbm(SIZE, 3, 4, 45), crack = tileCells(SIZE, 14, 46, tileFbm(SIZE, 8, 4, 47, 0.6), 1.1);
+    const h = new Float32Array(px), kind = new Float32Array(px);
+    for (let k = 0; k < px; k++) {
+      // Cailloux moyens (rares) et gravillons (nombreux), qui dépassent un peu de la terre.
+      const big = peb.id[k] > 0.8 ? Math.max(0, 0.55 - peb.f1[k]) * 1.3 : 0;
+      const small = grit.id[k] > 0.8 ? Math.max(0, 0.45 - grit.f1[k]) * 0.8 : 0;
+      const cr = Math.max(0, 1 - (crack.f2[k] - crack.f1[k]) * 9) * 0.25;
+      h[k] = base[k] * 0.45 + fine[k] * 0.25 + Math.max(big, small) - cr;
+      kind[k] = big > small ? peb.id[k] : small > 0 ? grit.id[k] : -1;
+    }
+    layer(LAYER.dirt, h, 1.7, (k, v) => {
+      const id = kind[k];
+      if (id >= 0) {
+        // Caillou : gris, beige ou rouille selon l'identifiant, éclairé sur le dessus.
+        const w = (id * 7.3) % 1, l = 78 + w * 70 + v * 40;
+        const rust = w > 0.82 ? 1 : 0;
+        return [l * (1.04 + rust * 0.18), l * (0.98 - rust * 0.06), l * (0.9 - rust * 0.2), 0.82];
+      }
+      // Terre : brun clair à brun-ocre, plus sombre dans les creux et les fissures.
+      const l = 62 + v * 62 + (tone[k] - 0.5) * 28;
+      const ochre = 0.5 + (tone[k] - 0.5) * 1.4;
+      return [l * (1.06 + ochre * 0.05), l * (0.92 + ochre * 0.02), l * (0.74 - ochre * 0.05), 0.97];
+    });
+  }
+  // Neige (tuile de 2 m) : neige tassée au grain fin, bosselée, avec des cristaux qui brillent
+  // (rugosité plus basse) et de très légères nuances grises et bleutées.
+  {
+    const soft = tileFbm(SIZE, 5, 5, 61, 0.55), grain = tileFbm(SIZE, 96, 2, 62), cry = tileCells(SIZE, 170, 63), tint = tileFbm(SIZE, 3, 3, 64);
     const h = new Float32Array(px);
-    for (let k = 0; k < px; k++) h[k] = base[k] * 0.6 + fine[k] * 0.3 + (peb.id[k] > 0.84 ? Math.max(0, 0.5 - peb.f1[k]) * 0.8 : 0);
-    layer(LAYER.dirt, h, 1.6, (k, v) => {
-      const stone = peb.id[k] > 0.84 && peb.f1[k] < 0.4 ? 26 : 0;
-      const l = 46 + v * 82 + stone;
-      return [l * 1.12, l * 0.93, l * 0.7 + stone * 0.4, 0.96];
+    for (let k = 0; k < px; k++) h[k] = soft[k] * 0.7 + grain[k] * 0.3;
+    layer(LAYER.snow, h, 0.9, (k, v) => {
+      const sparkle = cry.id[k] > 0.93 && cry.f1[k] < 0.25;
+      const l = 212 + v * 30 + (sparkle ? 14 : 0);
+      const blue = (tint[k] - 0.5) * 16;
+      return [l - 4 - blue * 0.5, l - 1, l + 4 + blue, sparkle ? 0.38 : 0.78 - v * 0.08];
     });
   }
   const array = (data: Uint8Array<ArrayBuffer>, srgb: boolean) => {
-    const t = new THREE.DataArrayTexture(data, SIZE, SIZE, 4);
+    const t = new THREE.DataArrayTexture(data, SIZE, SIZE, LAYERS);
     t.wrapS = t.wrapT = THREE.RepeatWrapping;
     t.minFilter = THREE.LinearMipmapLinearFilter;
     t.magFilter = THREE.LinearFilter;

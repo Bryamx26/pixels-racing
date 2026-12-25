@@ -117,6 +117,20 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
       // La chaussée a son propre maillage ; seuls les accotements passent ici.
       if (pa[k].u >= -a.hw - 1e-6 && pa[k + 1].u <= a.hw + 1e-6) continue;
       const P = [c.lateral(a, pa[k].u, pa[k].h), c.lateral(b, pb[k].u, pb[k].h), c.lateral(a, pa[k + 1].u, pa[k + 1].h), c.lateral(b, pb[k + 1].u, pb[k + 1].h)];
+      // Spéciale : l'accotement meuble est dessiné avec la matière de la route, qui s'y prolonge
+      // sans couture ; l'herbe ne commence qu'au fossé.
+      const shoulder = rally && SURFACES[surf]?.look?.base === 'dirt' && Math.abs(pa[k].u) <= a.hw + KERB_W + 1e-6 && Math.abs(pa[k + 1].u) <= a.hw + KERB_W + 1e-6;
+      if (shoulder) {
+        const r = roadOf(surf);
+        r.st.quad(P[0], P[1], P[2], P[3], [0, 0], [0, 0], [0, 0], [0, 0]);
+        const us = [pa[k].u, pb[k].u, pa[k + 1].u, pb[k + 1].u];
+        P.forEach((p, n) => {
+          const smp = n % 2 ? j : i, w = n % 2 ? b.hw : a.hw;
+          r.roadA.push(us[n], n % 2 ? sb : sa, roadWear(p.x, p.z), w);
+          r.lineA.push(line.u[smp], line.rubber[smp]);
+        });
+        continue;
+      }
       if (surf === Surface.Kerb) {
         // Texture calée sur la largeur du vibreur.
         const side = pa[k].u < 0 ? -hw - KERB_W : hw;
