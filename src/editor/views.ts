@@ -7,6 +7,7 @@
 import { featureHeight, type TrackData } from '../track/trackData';
 import { FEATURE_NAMES, PROP_COLORS, surfaceColor } from './labels';
 import { nearestPt, type Preview } from './preview';
+import { themed } from '../ui/themes';
 
 export type ItemKind = 'node' | 'zone' | 'feature' | 'prop';
 export type Sel = { k: ItemKind; i: number } | null;
@@ -73,7 +74,7 @@ export class PlanView {
     const { w, h, ctx } = sizeCanvas(this.canvas);
     this.w = w;
     this.h = h;
-    ctx.fillStyle = '#0a0710';
+    ctx.fillStyle = themed('#0a0710');
     ctx.fillRect(0, 0, w, h);
     this.grid(ctx);
     const pts = pv.pts, n = pts.length;
@@ -113,7 +114,7 @@ export class PlanView {
       ctx.stroke();
       ctx.lineCap = 'butt';
     };
-    if (sel?.k === 'zone' && t.zones?.[sel.i]) band(t.zones[sel.i].from, t.zones[sel.i].to, 'rgba(194,165,251,0.9)', 5);
+    if (sel?.k === 'zone' && t.zones?.[sel.i]) band(t.zones[sel.i].from, t.zones[sel.i].to, themed('#c2a5fb', 0.9), 5);
     if (paint) band(paint.from, paint.to, paint.color, Math.max(6, pts[0].hw * this.k * 1.6));
     // Ligne centrale.
     ctx.setLineDash([6, 8]);
@@ -145,7 +146,7 @@ export class PlanView {
     // Reliefs : étendue le long de la piste et repère au centre.
     (t.features ?? []).forEach((f, i) => {
       const s = pv.posS(f.at), on = sel?.k === 'feature' && sel.i === i;
-      ctx.strokeStyle = on ? '#c2a5fb' : 'rgba(255,179,71,0.75)';
+      ctx.strokeStyle = on ? themed('#c2a5fb') : 'rgba(255,179,71,0.75)';
       ctx.lineWidth = on ? 4 : 3;
       ctx.beginPath();
       for (let d = -f.length / 2; d <= f.length / 2 + 0.01; d += 2) {
@@ -157,7 +158,7 @@ export class PlanView {
       ctx.stroke();
       const q = pv.atS(s);
       const [x, y] = S(q.x, q.z);
-      ctx.fillStyle = on ? '#c2a5fb' : FEATURE_MARK;
+      ctx.fillStyle = on ? themed('#c2a5fb') : FEATURE_MARK;
       ctx.beginPath();
       ctx.moveTo(x, y - 9);
       ctx.lineTo(x + 8, y + 6);
@@ -177,7 +178,7 @@ export class PlanView {
       ctx.beginPath();
       ctx.arc(x, y, r, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = on ? '#c2a5fb' : '#000';
+      ctx.strokeStyle = on ? themed('#c2a5fb') : '#000';
       ctx.lineWidth = on ? 3 : 1.5;
       ctx.stroke();
     });
@@ -193,8 +194,8 @@ export class PlanView {
     // Points du tracé.
     t.nodes.forEach((nd, i) => {
       const [x, y] = S(nd.x, nd.z), on = sel?.k === 'node' && sel.i === i;
-      ctx.fillStyle = on ? '#c2a5fb' : '#0a0710';
-      ctx.strokeStyle = on ? '#fff' : '#ebe1ff';
+      ctx.fillStyle = on ? themed('#c2a5fb') : themed('#0a0710');
+      ctx.strokeStyle = on ? '#fff' : themed('#ebe1ff');
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x, y, on ? 8 : 6, 0, Math.PI * 2);
@@ -209,7 +210,7 @@ export class PlanView {
     });
     if (ghost) {
       const [x, y] = S(ghost.x, ghost.z);
-      ctx.strokeStyle = '#c2a5fb';
+      ctx.strokeStyle = themed('#c2a5fb');
       ctx.setLineDash([3, 3]);
       ctx.lineWidth = 2;
       ctx.beginPath();
@@ -364,7 +365,7 @@ export class ProfileView {
     (t.features ?? []).forEach((f, i) => {
       const s = pv.posS(f.at), on = sel?.k === 'feature' && sel.i === i;
       const x = this.X(s), top = this.Y(pv.atS(s).y + Math.max(0, featureHeight(f, 0)));
-      ctx.fillStyle = on ? '#c2a5fb' : FEATURE_MARK;
+      ctx.fillStyle = on ? themed('#c2a5fb') : FEATURE_MARK;
       ctx.beginPath();
       ctx.moveTo(x, top - 14);
       ctx.lineTo(x + 6, top - 4);
@@ -374,14 +375,14 @@ export class ProfileView {
     // Points du tracé : altitude demandée (le profil est ensuite lissé).
     t.nodes.forEach((nd, i) => {
       const x = this.X(pv.nodeS[i]), y = this.Y(nd.y), on = sel?.k === 'node' && sel.i === i;
-      ctx.strokeStyle = on ? '#c2a5fb' : 'rgba(235,225,255,0.35)';
+      ctx.strokeStyle = on ? themed('#c2a5fb') : themed('#ebe1ff', 0.35);
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(x, this.h);
       ctx.lineTo(x, y);
       ctx.stroke();
-      ctx.fillStyle = on ? '#c2a5fb' : '#0a0710';
-      ctx.strokeStyle = on ? '#fff' : '#ebe1ff';
+      ctx.fillStyle = on ? themed('#c2a5fb') : themed('#0a0710');
+      ctx.strokeStyle = on ? '#fff' : themed('#ebe1ff');
       ctx.lineWidth = 2;
       ctx.beginPath();
       ctx.arc(x, y, on ? 7 : 5, 0, Math.PI * 2);

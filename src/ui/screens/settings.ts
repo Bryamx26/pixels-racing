@@ -12,14 +12,16 @@ import { LIGHTS } from '../../render/lightShots';
 import { $, $$, html, num } from '../dom';
 import type { Game, Screen } from '../game';
 import { defaultSettings } from '../settings';
+import { applyTheme, colorIn, OPACITY, themeOf, THEMES, type ThemeId } from '../themes';
 
 type Value = string | boolean | number;
 interface Range { label: string; hint?: string; min: number; max: number; step: number; unit: string; get(): number; set(v: number): void; text?(v: number): string }
 interface Choice { label: string; hint?: string; opts: [string, Value][]; get(): Value; set(v: Value): void }
-type Row = Range | Choice;
+interface Colors { label: string; colors: true }
+type Row = Range | Choice | Colors;
 interface Act { label: string; run(): void | Promise<void> }
 interface Curve { text: string; f(x: number): number; x0: string; x1: string; /** Partie mise en avant (0..1). */ hot(): number }
-interface Group { name: string; rows: Row[]; reset(): void; curve?(): Curve; text?(): string; acts?(): Act[] }
+interface Group { name: string; rows: Row[]; reset(): void; curve?(): Curve; text?(): string; /** Aperçu des panneaux sur la piste. */ demo?: boolean; acts?(): Act[] }
 
 /** Aides de typage : un curseur, un choix. */
 const range = (r: Range): Row => r;
@@ -219,6 +221,20 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
       },
       text: () => LIGHTS.find((l) => l.id === s.ambiance)!.name,
     },
+    {
+      name: 'Personnalisation',
+      rows: [
+        { label: "Couleur de l'interface", colors: true },
+        range({ label: 'Opacité des panneaux', hint: 'En piste ; plus bas : on voit mieux la route', min: OPACITY.min, max: OPACITY.max, step: 5, unit: '%', get: () => s.opacity, set: (v) => ((s.opacity = v), applyTheme(s.theme, v)) }),
+      ],
+      reset() {
+        const d = defaultSettings();
+        Object.assign(s, { theme: d.theme, opacity: d.opacity });
+        applyTheme(s.theme, s.opacity);
+      },
+      demo: true,
+      text: () => 'Aperçu en piste. Les textes restent toujours pleins.',
+    },
   ];
 
   // --- Page ---
@@ -249,7 +265,36 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
     aside();
   };
 
+  /** Une pastille par couleur ; le choix s'applique aussitôt partout. */
+  function colors(label: string): HTMLElement {
+    const el = html('<div class="row pick"><span></span><div class="swatches" role="group"></div></div>'), box = el.lastElementChild as HTMLElement;
+    const name = document.createElement('span'), chosen = document.createElement('span');
+    name.textContent = label;
+    el.firstElementChild!.append(name, chosen);
+    box.ariaLabel = label;
+    const all = THEMES.map((t) => {
+      const b = document.createElement('button');
+      b.textContent = t.name;
+      b.style.setProperty('--c', colorIn('#c2a5fb', t));
+      b.onclick = () => {
+        s.theme = t.id as ThemeId;
+        applyTheme(s.theme, s.opacity);
+        sync();
+        changed();
+      };
+      box.append(b);
+      return b;
+    });
+    const sync = () => {
+      chosen.textContent = themeOf(s.theme).name;
+      all.forEach((b, i) => (b.ariaPressed = String(THEMES[i].id === s.theme)));
+    };
+    sync();
+    return el;
+  }
+
   function row(r: Row, i: number): HTMLElement {
+    if ('colors' in r) return colors(r.label);
     const el = html('<div class="row"><span></span></div>');
     const name = el.firstElementChild as HTMLElement;
     name.textContent = r.label;
@@ -309,6 +354,7 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
     rows.replaceChildren(...g.rows.map(row));
     // Petit écran : la mise en page dépend du nombre de lignes.
     rows.classList.toggle('many', g.rows.length > 5);
+    rows.classList.toggle('lots', g.rows.length > 8);
     $('settings').style.setProperty('--n', String(g.rows.length));
     aside();
   }
@@ -344,7 +390,9 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
         c.width = shot.width;
         c.height = shot.height;
         c.getContext('2d')!.drawImage(shot, 0, 0);
-        box.append(c);
+        const demo = g.demo ? html('<div class="demo" aria-hidden="true"><div class="time">1:33.819</div><div class="kmh">131</div><div class="gear">3</div></div>') : null;
+        demo?.prepend(c);
+        box.append(demo ?? c);
       }
     }
     const acts = html('<div class="acts"></div>');
@@ -378,7 +426,7 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
     frame(dt) {
       game.controls.read(Math.max(dt, 0.001), 0, 1, 1, 0);
       glow();
-      if (groups[tab].name === 'Image et son' && (wait -= dt) <= 0 && !game.shots.get(s.ambiance)) {
+      if ((groups[tab].name === 'Image et son' || groups[tab].demo) && (wait -= dt) <= 0 && !game.shots.get(s.ambiance)) {
         game.shots.step(s.ambiance);
         aside();
       }

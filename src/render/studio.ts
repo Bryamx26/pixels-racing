@@ -8,6 +8,7 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { FullScreenQuad } from 'three/examples/jsm/postprocessing/Pass.js';
+import { themed } from '../ui/themes';
 import type { CarView } from './carView';
 import type { GameScene } from './scene';
 
@@ -167,13 +168,13 @@ export class Studio {
     }
     const g = c.getContext('2d')!;
     g.setTransform(k, 0, 0, k, 0, 0);
-    g.fillStyle = '#ebe1ff';
+    g.fillStyle = themed('#ebe1ff');
     g.fillRect(0, 0, innerWidth, innerHeight);
     const b = this.band.getBoundingClientRect();
     let x = 0;
     for (const [part, color] of BANDS) {
       const wide = (part / 1600) * innerWidth;
-      g.fillStyle = color;
+      g.fillStyle = themed(color);
       g.fillRect(Math.round(x), b.top, Math.ceil(wide) + 1, b.height);
       x += wide;
     }

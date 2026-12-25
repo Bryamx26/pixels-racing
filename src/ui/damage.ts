@@ -43,6 +43,6 @@ export function silhouette(svg: SVGSVGElement): (d: Damage) => void {
     RECTS.forEach(([zone], i) => {
       const v = d[zone];
       // De l'orange pâle à l'orange vif ; sans dégât, la couleur vient de la feuille de style.
-      rects[i].style.fill = v > MARKED ? `color-mix(in srgb, #ff5a36 ${Math.round(40 + v * 60)}%, #ffd9cf)` : '';
+      rects[i].style.fill = v > MARKED ? `color-mix(in srgb, var(--alert) ${Math.round(40 + v * 60)}%, #ffd9cf)` : '';
     });
 }
