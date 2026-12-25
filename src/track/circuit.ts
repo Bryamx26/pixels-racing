@@ -400,18 +400,20 @@ export class Circuit {
       const G = s.verge >= 0 ? s.verge : wintry ? Surface.Snow : Surface.Grass;
       // Accotement : de la terre, ou la matière de la route si elle est elle-même meuble.
       const D = s.verge >= 0 ? s.verge : wintry ? Surface.Snow : R === Surface.Mud || R === Surface.Sand ? R : Surface.Dirt;
+      // Accotement dans le prolongement de la route (quelques centimètres de pente), puis
+      // fossé large et peu profond : aucune marche entre la route et ses côtés.
       return [
-        { u: -outL, h: 0.1, surf: G },
-        { u: -hw - K - 0.9, h: -0.22, surf: G },
-        { u: -hw - K, h: -0.08, surf: D },
-        { u: -hw - K / 2, h: -0.04, surf: D },
+        { u: -outL, h: 0, surf: G },
+        { u: -hw - K - 1.6, h: -0.07, surf: G },
+        { u: -hw - K, h: -0.03, surf: D },
+        { u: -hw - K / 2, h: -0.012, surf: D },
         { u: -hw, h: 0, surf: R },
         { u: 0, h: 0.05, surf: R },
         { u: hw, h: 0, surf: D },
-        { u: hw + K / 2, h: -0.04, surf: D },
-        { u: hw + K, h: -0.08, surf: G },
-        { u: hw + K + 0.9, h: -0.22, surf: G },
-        { u: outR, h: 0.1, surf: G },
+        { u: hw + K / 2, h: -0.012, surf: D },
+        { u: hw + K, h: -0.03, surf: G },
+        { u: hw + K + 1.6, h: -0.07, surf: G },
+        { u: outR, h: 0, surf: G },
       ];
     }
     const outL = hw + KERB_W + s.runL, outR = hw + KERB_W + s.runR;
@@ -419,20 +421,20 @@ export class Circuit {
     const G = s.verge >= 0 ? s.verge : Surface.Grass;
     const edge = (gravel: boolean) => (gravel ? Surface.Gravel : G);
     const kerb = (on: boolean) => (on ? Surface.Kerb : G);
-    // Le vibreur est bombé (5 cm) ; l'herbe et les graviers sont un peu plus bas que la chaussée,
-    // pour qu'on sente la sortie de piste.
+    // Le vibreur est à peine bombé (3 cm) ; l'herbe et les graviers descendent en pente douce
+    // depuis le bord de la chaussée, sans marche.
     return [
-      { u: -outL, h: -0.15, surf: edge(s.gravelL) },
-      { u: -hw - K - 0.8, h: -0.1, surf: G },
-      { u: -hw - K, h: s.kerbL ? 0 : -0.05, surf: kerb(s.kerbL) },
-      { u: -hw - K / 2, h: s.kerbL ? 0.05 : -0.03, surf: kerb(s.kerbL) },
+      { u: -outL, h: -0.07, surf: edge(s.gravelL) },
+      { u: -hw - K - 0.8, h: -0.035, surf: G },
+      { u: -hw - K, h: s.kerbL ? 0 : -0.02, surf: kerb(s.kerbL) },
+      { u: -hw - K / 2, h: s.kerbL ? 0.03 : -0.01, surf: kerb(s.kerbL) },
       { u: -hw, h: 0, surf: R },
       { u: 0, h: 0, surf: R },
       { u: hw, h: 0, surf: kerb(s.kerbR) },
-      { u: hw + K / 2, h: s.kerbR ? 0.05 : -0.03, surf: kerb(s.kerbR) },
-      { u: hw + K, h: s.kerbR ? 0 : -0.05, surf: G },
-      { u: hw + K + 0.8, h: -0.1, surf: edge(s.gravelR) },
-      { u: outR, h: -0.15, surf: G },
+      { u: hw + K / 2, h: s.kerbR ? 0.03 : -0.01, surf: kerb(s.kerbR) },
+      { u: hw + K, h: s.kerbR ? 0 : -0.02, surf: G },
+      { u: hw + K + 0.8, h: -0.035, surf: edge(s.gravelR) },
+      { u: outR, h: -0.07, surf: G },
     ];
   }
 
@@ -457,11 +459,30 @@ export class Circuit {
     const nx = Math.ceil((x1 - x0) / C), nz = Math.ceil((z1 - z0) / C);
     const H: number[] = [];
     const near = new Int32Array((nx + 1) * (nz + 1));
+    // Creux du profil en long (1/m, > 0 = cuvette) : sous une cuvette, la grille du terrain (12 m)
+    // tendrait ses mailles au-dessus de la route ; on la descend d'autant.
+    const S = this.samples, NS = S.length;
+    const sag = S.map((_, i) => Math.max(0, (S[(i + 1) % NS].y - 2 * S[i].y + S[(i - 1 + NS) % NS].y) / (STEP * STEP)));
+    const sagNear = sag.map((_, i) => {
+      let m = 0;
+      for (let k = -10; k <= 10; k++) m = Math.max(m, sag[(i + k + NS) % NS]);
+      return m;
+    });
+    const profiles = S.map((smp) => this.profile(smp));
+    /** Hauteur de la plateforme (route, accotements, dégagements) à l'écart u de l'échantillon i. */
+    const platform = (i: number, u: number) => {
+      const smp = S[i], pr = profiles[i];
+      const uc = Math.max(pr[0].u, Math.min(pr[pr.length - 1].u, u));
+      let h = pr[0].h;
+      for (let k = 0; k < pr.length - 1; k++)
+        if (uc >= pr[k].u && uc <= pr[k + 1].u) h = pr[k].h + ((pr[k + 1].h - pr[k].h) * (uc - pr[k].u)) / (pr[k + 1].u - pr[k].u || 1);
+      return this.lateral(smp, uc, h).y;
+    };
     // Distance à la piste et altitude de la piste la plus proche, par recherche locale.
     for (let j = 0; j <= nz; j++)
       for (let i = 0; i <= nx; i++) {
         const x = x0 + i * C, z = z0 + j * C;
-        let best = Infinity, by = 0, bw = 0, bi = 0;
+        let best = Infinity, by = 0, bw = 0, bi = 0, side = 0;
         for (let k = 0; k < this.samples.length; k += 2) {
           const s = this.samples[k];
           const d = (s.x - x) ** 2 + (s.z - z) ** 2;
@@ -469,16 +490,27 @@ export class Circuit {
             best = d;
             bi = k;
             by = s.y;
-            const side = (x - s.x) * s.rx + (z - s.z) * s.rz;
+            side = (x - s.x) * s.rx + (z - s.z) * s.rz;
             bw = s.hw + KERB_W + (side < 0 ? s.runL : s.runR);
           }
         }
         const d = Math.sqrt(best);
-        // Sous la piste et ses murs : un peu plus bas que la chaussée (jamais au-dessus).
-        const free = clampN((d - bw - 14) / 90, 0, 1);
+        const free = clampN((d - bw - 14) / 90, 0, 1), f = free * free * (3 - 2 * free);
         const hills = 14 * noise(x * 0.004, z * 0.004) + 5 * noise(x * 0.013 + 7, z * 0.013 - 3) + 10;
         near[H.length] = bi;
-        H.push(by - 0.6 + free * free * (3 - 2 * free) * hills);
+        // Près de la piste, le terrain prolonge la plateforme, juste en dessous (jamais au-dessus,
+        // même au milieu d'une maille) : pas de remblai visible. Plus loin, les collines.
+        let base = by - 0.6;
+        if (free < 1) {
+          // Plus bas point de la plateforme à moins d'une maille (17 m) en travers : elle est
+          // linéaire par morceaux, son minimum est à un bout ou à une cassure du profil.
+          let low = Math.min(platform(bi, side - 17), platform(bi, side + 17));
+          const hw = S[bi].hw + KERB_W;
+          for (const u of [-hw, hw, ...profiles[bi].map((q) => q.u)]) if (Math.abs(u - side) < 17) low = Math.min(low, platform(bi, u));
+          const close = low - 0.1 - (sagNear[bi] * 17 * 17) / 8;
+          base = close + (base - close) * f;
+        }
+        H.push(base + f * hills);
       }
     const at = (i: number, j: number) => ({ x: x0 + i * C, y: H[j * (nx + 1) + i], z: z0 + j * C });
     for (let j = 0; j < nz; j++)
