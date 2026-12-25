@@ -69,6 +69,25 @@ export interface SurfaceLook {
   gloss?: number;
 }
 
+/**
+ * Ce qu'un pneu arrache, soulève et marque sur une surface. Les quantités sont des gains : c'est le
+ * travail réel du pneu (glissement, force, vitesse, voir surfaceFx.ts) qui décide de ce qui sort.
+ */
+export interface SurfaceFx {
+  /** Nature de la trace : gomme déposée, sol creusé, ou neige tassée. */
+  mark: 'rubber' | 'soil' | 'snow';
+  /** Trace laissée par une roue qui roule sans glisser, 0..1 (0 = sol dur). */
+  depth: number;
+  /** Couleur (linéaire) de la matière soulevée, et de celle retournée au fond de la trace. */
+  color: [number, number, number];
+  track: [number, number, number];
+  /** Gomme déposée et fumée (sols durs), poussière ou poudreuse, mottes et cailloux, eau pulvérisée. */
+  smoke: number;
+  dust: number;
+  debris: number;
+  spray: number;
+}
+
 export interface SurfaceInfo {
   name: string;
   /** Adhérence longitudinale relative (accélération ; 1 = asphalte sec). */
@@ -98,6 +117,8 @@ export interface SurfaceInfo {
   /** Retour de force (voir SurfaceFfb). Sans ce champ, le volant déduit des valeurs de `rough`. */
   ffb?: SurfaceFfb;
   look?: SurfaceLook;
+  /** Traces et particules (voir SurfaceFx). Sans ce champ, elles sont déduites de `loose` et `look`. */
+  fx?: SurfaceFx;
 }
 
 /** Bruit de valeur lissé, −1..1, longueur d'onde ≈ 2 unités (identique à relief.ts, sans import circulaire). */
@@ -131,46 +152,51 @@ export function asphaltRelief(x: number, z: number): number {
 const wl = (f: number) => 2 / f;
 const ffb = (detail: number, texture: number, wavelength: number): SurfaceFfb => ({ detail, texture, wavelength });
 
+/** Sol dur : la gomme marque et fume. */
+const rubberFx = (smoke = 1): SurfaceFx => ({ mark: 'rubber', depth: 0, color: [0.3, 0.26, 0.2], track: [0.012, 0.012, 0.013], smoke, dust: 0, debris: 0, spray: 0 });
+/** Sol meuble : couleur de la poussière et du fond de la trace, profondeur, poussière, mottes, eau. */
+const soilFx = (color: SurfaceFx['color'], track: SurfaceFx['track'], depth: number, dust: number, debris: number, spray = 0): SurfaceFx => ({ mark: 'soil', depth, color, track, smoke: 0, dust, debris, spray });
+
 /**
  * Table des surfaces. Chiffres de départ : coefficients d'adhérence publiés pour des pneus
  * routiers (asphalte sec ≈ 1, mouillé 0,6–0,75, gravier 0,5–0,65, terre 0,55–0,7, neige tassée
  * 0,25–0,4, glace 0,08–0,15), puis ajustés en piste.
  */
 export const SURFACES: SurfaceInfo[] = [
-  { name: 'asphalte', grip: 1.0, rolling: 0.012, rough: 0, drag: 0, peakScale: 1, relief: asphaltRelief, ffb: ffb(1, 0, 1), look: { base: 'asphalt' } },
-  { name: 'vibreur', grip: 0.92, rolling: 0.016, rough: 0.55, drag: 0, peakScale: 1.05, relief: (x, z) => 0.006 * (Math.sin(x * 10.5) + Math.sin(z * 10.5)), ffb: ffb(1, 0.25, 0.3), look: { base: 'kerb' } },
-  { name: 'herbe', grip: 0.55, rolling: 0.06, rough: 0.35, drag: 0.004, peakScale: 1.7, loose: 1, stiffness: 0.8, relief: [{ wavelength: wl(0.9), amp: 0.016 }, { wavelength: wl(2.6), amp: 0.007 }], ffb: ffb(1, 0.15, 0.8), look: { base: 'grass' } },
-  { name: 'graviers', grip: 0.5, rolling: 0.12, rough: 0.6, drag: 0.02, peakScale: 2.1, loose: 1, stiffness: 0.7, sink: 0.02, relief: [{ wavelength: wl(1.4), amp: 0.011 }, { wavelength: wl(4.1), amp: 0.006 }], ffb: ffb(1.1, 0.3, 0.25), look: { base: 'dirt', color: [0.4, 0.38, 0.35] } },
-  { name: 'béton', grip: 0.95, rolling: 0.012, rough: 0, drag: 0, peakScale: 1, relief: asphaltRelief, ffb: ffb(1, 0, 1), look: { base: 'asphalt', tint: [1.35, 1.33, 1.3] } },
+  { name: 'asphalte', grip: 1.0, rolling: 0.012, rough: 0, drag: 0, peakScale: 1, relief: asphaltRelief, ffb: ffb(1, 0, 1), look: { base: 'asphalt' }, fx: rubberFx() },
+  { name: 'vibreur', grip: 0.92, rolling: 0.016, rough: 0.55, drag: 0, peakScale: 1.05, relief: (x, z) => 0.006 * (Math.sin(x * 10.5) + Math.sin(z * 10.5)), ffb: ffb(1, 0.25, 0.3), look: { base: 'kerb' }, fx: rubberFx() },
+  { name: 'herbe', grip: 0.55, rolling: 0.06, rough: 0.35, drag: 0.004, peakScale: 1.7, loose: 1, stiffness: 0.8, relief: [{ wavelength: wl(0.9), amp: 0.016 }, { wavelength: wl(2.6), amp: 0.007 }], ffb: ffb(1, 0.15, 0.8), look: { base: 'grass' }, fx: soilFx([0.16, 0.12, 0.07], [0.055, 0.05, 0.024], 0.3, 0.12, 0.5) },
+  { name: 'graviers', grip: 0.5, rolling: 0.12, rough: 0.6, drag: 0.02, peakScale: 2.1, loose: 1, stiffness: 0.7, sink: 0.02, relief: [{ wavelength: wl(1.4), amp: 0.011 }, { wavelength: wl(4.1), amp: 0.006 }], ffb: ffb(1.1, 0.3, 0.25), look: { base: 'dirt', color: [0.4, 0.38, 0.35] }, fx: soilFx([0.34, 0.31, 0.26], [0.2, 0.185, 0.16], 0.75, 0.55, 1.5) },
+  { name: 'béton', grip: 0.95, rolling: 0.012, rough: 0, drag: 0, peakScale: 1, relief: asphaltRelief, ffb: ffb(1, 0, 1), look: { base: 'asphalt', tint: [1.35, 1.33, 1.3] }, fx: rubberFx() },
   {
     name: 'terre', grip: 0.66, rolling: 0.03, rough: 0.28, drag: 0.002, peakScale: 1.7, loose: 1,
     relief: [{ wavelength: wl(0.35), amp: 0.012 }, { wavelength: wl(1.7), amp: 0.006 }, { wavelength: wl(5.3), amp: 0.003 }],
-    ffb: ffb(1, 0.12, 0.6), look: { base: 'dirt' },
+    ffb: ffb(1, 0.12, 0.6), look: { base: 'dirt' }, fx: soilFx([0.36, 0.27, 0.175], [0.066, 0.046, 0.029], 0.62, 1, 1),
   },
   // Eau sur l'enrobé : moins d'adhérence, pic plus étroit et aquaplanage qui croît avec la vitesse.
-  { name: 'asphalte mouillé', grip: 0.72, lateral: 0.68, rolling: 0.014, rough: 0, drag: 0.0006, peakScale: 0.95, water: 0.35, relief: asphaltRelief, ffb: ffb(0.9, 0, 1), look: { base: 'asphalt', wet: 0.85 } },
+  { name: 'asphalte mouillé', grip: 0.72, lateral: 0.68, rolling: 0.014, rough: 0, drag: 0.0006, peakScale: 0.95, water: 0.35, relief: asphaltRelief, ffb: ffb(0.9, 0, 1), look: { base: 'asphalt', wet: 0.85 }, fx: { ...rubberFx(0.12), spray: 1 } },
   {
     name: 'gravier', grip: 0.62, lateral: 0.57, brake: 1.05, rolling: 0.025, rough: 0.4, drag: 0.003, peakScale: 1.9, loose: 1, stiffness: 0.9,
     relief: [{ wavelength: wl(0.5), amp: 0.01 }, { wavelength: wl(2.2), amp: 0.006 }, { wavelength: wl(6.5), amp: 0.003 }],
-    ffb: ffb(1.15, 0.25, 0.2), look: { base: 'dirt', color: [0.42, 0.39, 0.34] },
+    ffb: ffb(1.15, 0.25, 0.2), look: { base: 'dirt', color: [0.42, 0.39, 0.34] }, fx: soilFx([0.36, 0.33, 0.27], [0.12, 0.107, 0.087], 0.6, 0.8, 1.3),
   },
   {
     name: 'boue', grip: 0.42, lateral: 0.36, brake: 0.9, rolling: 0.06, rough: 0.3, drag: 0.01, peakScale: 2.3, loose: 1, stiffness: 0.45, sink: 0.05,
     relief: [{ wavelength: wl(0.25), amp: 0.025 }, { wavelength: wl(0.9), amp: 0.012 }],
-    ffb: ffb(0.8, 0.05, 1.2), look: { base: 'dirt', color: [0.2, 0.14, 0.09], wet: 0.85 },
+    ffb: ffb(0.8, 0.05, 1.2), look: { base: 'dirt', color: [0.2, 0.14, 0.09], wet: 0.85 }, fx: soilFx([0.075, 0.05, 0.03], [0.034, 0.023, 0.014], 0.9, 0, 1.5, 0.35),
   },
   {
     name: 'sable', grip: 0.55, lateral: 0.47, brake: 1.1, rolling: 0.11, rough: 0.2, drag: 0.016, peakScale: 2.4, loose: 1, stiffness: 0.4, sink: 0.06,
     relief: [{ wavelength: wl(0.2), amp: 0.03 }, { wavelength: wl(1.1), amp: 0.006 }],
-    ffb: ffb(0.7, 0.05, 1.5), look: { base: 'dirt', color: [0.66, 0.55, 0.38] },
+    ffb: ffb(0.7, 0.05, 1.5), look: { base: 'dirt', color: [0.66, 0.55, 0.38] }, fx: soilFx([0.52, 0.42, 0.27], [0.33, 0.25, 0.15], 0.85, 0.9, 0.7),
   },
   {
     name: 'neige', grip: 0.36, lateral: 0.32, brake: 1.12, rolling: 0.035, rough: 0.12, drag: 0.005, peakScale: 2.2, loose: 0.5, stiffness: 0.6, sink: 0.03,
     relief: [{ wavelength: wl(0.4), amp: 0.01 }, { wavelength: wl(1.6), amp: 0.004 }],
-    ffb: ffb(0.7, 0.04, 0.8), look: { base: 'dirt', snow: 0.92 },
+    ffb: ffb(0.7, 0.04, 0.8), look: { base: 'dirt', snow: 0.92 }, fx: { mark: 'snow', depth: 0.7, color: [0.86, 0.9, 0.96], track: [0.5, 0.57, 0.67], smoke: 0, dust: 0.9, debris: 0.9, spray: 0 },
   },
-  { name: 'glace', grip: 0.12, lateral: 0.11, rolling: 0.008, rough: 0.02, drag: 0, peakScale: 1.2, water: 0.15, relief: [{ wavelength: wl(0.3), amp: 0.004 }], ffb: ffb(0.6, 0, 1), look: { base: 'asphalt', snow: 0.35, gloss: 1, tint: [0.95, 1.02, 1.12] } },
-  { name: 'asphalte gravillonné', grip: 0.8, lateral: 0.74, rolling: 0.014, rough: 0.1, drag: 0.0006, peakScale: 1.25, loose: 0.3, relief: asphaltRelief, ffb: ffb(1.05, 0.08, 0.15), look: { base: 'asphalt', tint: [1.12, 1.06, 0.97] } },
+  { name: 'glace', grip: 0.12, lateral: 0.11, rolling: 0.008, rough: 0.02, drag: 0, peakScale: 1.2, water: 0.15, relief: [{ wavelength: wl(0.3), amp: 0.004 }], ffb: ffb(0.6, 0, 1), look: { base: 'asphalt', snow: 0.35, gloss: 1, tint: [0.95, 1.02, 1.12] }, fx: { mark: 'snow', depth: 0.06, color: [0.82, 0.88, 0.95], track: [0.66, 0.73, 0.82], smoke: 0, dust: 0.22, debris: 0.15, spray: 0 } },
+  { name: 'asphalte gravillonné', grip: 0.8, lateral: 0.74, rolling: 0.014, rough: 0.1, drag: 0.0006, peakScale: 1.25, loose: 0.3, relief: asphaltRelief, ffb: ffb(1.05, 0.08, 0.15), look: { base: 'asphalt', tint: [1.12, 1.06, 0.97] }, fx: { ...rubberFx(0.7), color: [0.34, 0.29, 0.22], dust: 0.45, debris: 0.4 } },
 ];
 
 /** Ajoute une surface au registre et rend son numéro (à garder stable dans les pistes sauvegardées). */

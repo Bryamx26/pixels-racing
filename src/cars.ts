@@ -28,6 +28,8 @@ export interface CarDef {
   bumperX: number;
   /** Longueur, pour cadrer le garage. */
   length: number;
+  /** Largeur des pneus (m), pour leurs traces. */
+  tyreWidth: number;
 }
 
 export const CARS: Record<CarId, CarDef> = {
@@ -43,6 +45,7 @@ export const CARS: Record<CarId, CarDef> = {
     cameras: VEHICLE_DATA.cameras,
     bumperX: 2.35,
     length: SPEC.length,
+    tyreWidth: SPEC.tyreWidth,
   },
   rafale: {
     id: 'rafale',
@@ -56,6 +59,7 @@ export const CARS: Record<CarId, CarDef> = {
     cameras: RALLY_DATA.cameras,
     bumperX: RALLY_SPEC.length / 2 - 0.12,
     length: RALLY_SPEC.length,
+    tyreWidth: RALLY_SPEC.tyreWidth,
   },
 };
 

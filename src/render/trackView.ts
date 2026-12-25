@@ -8,7 +8,7 @@ import { noise2, roadWear } from '../physics/relief';
 import { Circuit, KERB_W, STEP, type Sample } from '../track/circuit';
 import { dirtRoadMaterial, roadMaterial, vergeMaterial } from './groundMaterial';
 import { seeded, tileFbm } from './noise';
-import { bannerTexture, boardTexture, groundTextures, kerbTexture } from './textures';
+import { bannerTexture, boardTexture, groundTextures, kerbTexture, type GroundTextures } from './textures';
 import { buildTrees, GrassTufts, treeSpots } from './vegetation';
 
 class Strip {
@@ -35,6 +35,8 @@ class Strip {
 export interface TrackView {
   group: THREE.Group;
   tufts: GrassTufts;
+  /** Textures des sols, partagées avec les traces de pneus. */
+  textures: GroundTextures;
 }
 
 /** Trajectoire approchée (corde dans les virages) et gomme déposée, par échantillon. */
@@ -274,7 +276,7 @@ export function buildTrack(c: Circuit, anisotropy: number): TrackView {
     root.add(buildPits(c));
     root.add(buildBoards(c));
   }
-  return { group: root, tufts };
+  return { group: root, tufts, textures: tex };
 }
 
 /**

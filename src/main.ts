@@ -19,6 +19,7 @@ import { LightShots } from './render/lightShots';
 import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
 import { Studio } from './render/studio';
 import { buildTrack } from './render/trackView';
+import { TyreEffects } from './render/tyreEffects';
 import { Circuit } from './track/circuit';
 import { eventTrack, trackHash, type EventId } from './track/worlds';
 import { editorScreen } from './editor/editor';
@@ -56,6 +57,14 @@ const view = new CarView(car, def.id);
 scene.cams = def.cameras;
 scene.bumperX = def.bumperX;
 scene.scene.add(view.group);
+// Traces et projections des roues : elles suivent la simulation et disparaissent avec la piste (garage).
+const effects = new TyreEffects(car, track.textures, def.tyreWidth, def.length, scene.effects, (x, z) => {
+  if (circuit.def.rally) return 0;
+  const s = circuit.samples[circuit.nearest(x, z, nearSample)];
+  return Math.max(0, Math.min(1, (Math.abs((x - s.x) * s.rx + (z - s.z) * s.rz) - s.hw + 1.5) / 1.2));
+});
+track.group.add(effects.group);
+scene.dynamic.add(effects.group);
 // Reflets pris au-dessus de la grille, sans la voiture ni l'herbe 3D.
 scene.dynamic.add(view.group).add(track.tufts.group);
 scene.probe.set(circuit.samples[0].x, circuit.samples[0].y + 2.2, circuit.samples[0].z);
@@ -556,6 +565,7 @@ function drawScene(dt: number): void {
   const near = circuit.samples[nearSample];
   if (Math.hypot(near.x - car.pos.x, near.z - car.pos.z) > 60) nearSample = circuit.nearest(car.pos.x, car.pos.z);
   track.tufts.update(nearSample);
+  effects.update(scene);
   scene.render(dt);
 }
 
@@ -597,4 +607,4 @@ setInterval(tick, 4);
 requestAnimationFrame(frame);
 
 // Accès de débogage depuis la console du navigateur (et pour les captures automatiques).
-(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, touch, hud, nav, game, studio, shots, pause, place };
+(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, touch, hud, nav, game, studio, shots, pause, place };

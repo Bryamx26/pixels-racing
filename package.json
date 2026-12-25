@@ -9,7 +9,7 @@
     "build": "vite build",
     "start": "vite build && vite preview --host",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/run.ts && tsx tests/terrain.ts && tsx tests/steering.ts && tsx tests/interface.ts && tsx tests/worlds.ts"
+    "test": "tsx tests/run.ts && tsx tests/terrain.ts && tsx tests/steering.ts && tsx tests/interface.ts && tsx tests/worlds.ts && tsx tests/effects.ts"
   },
   "dependencies": {
     "three": "^0.180.0"

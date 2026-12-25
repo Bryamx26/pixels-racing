@@ -309,3 +309,85 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
   );
   return mat;
 }
+
+/**
+ * Traces de pneus : un ruban posé sur le sol, éclairé comme lui et fait des mêmes textures.
+ * aMark = (position en travers, ±1 = flancs du pneu ; distance le long de la trace ; intensité ;
+ * part de glisse), aTone = (couleur du fond ; nature : 0 gomme, 0,5 terre, 1 neige), aInfo =
+ * (direction « droite » de la trace en x et z ; numéro du morceau ; bourrelet).
+ */
+export function tyreMarkMaterial(tex: GroundTextures, head: THREE.IUniform<number>, capacity: THREE.IUniform<number>): THREE.MeshStandardMaterial {
+  const mat = new THREE.MeshStandardMaterial({ roughness: 1, metalness: 0, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -4 });
+  patch(
+    mat,
+    tex,
+    'sol-trace',
+    [
+      'attribute vec4 aMark;\nattribute vec4 aTone;\nattribute vec4 aInfo;\nuniform float uHead, uCap;\nvarying vec4 vMark;\nvarying vec4 vTone;\nvarying vec3 vInfo;\nvarying float vOld;',
+      // Les plus anciennes s'effacent doucement avant que leur place soit reprise.
+      'vMark = aMark;\nvTone = aTone;\nvInfo = aInfo.xyw;\nvOld = 1.0 - smoothstep(uCap * 0.7, uCap * 0.97, uHead - aInfo.z);',
+    ],
+    'varying vec4 vMark;\nvarying vec4 vTone;\nvarying vec3 vInfo;\nvarying float vOld;',
+    /* glsl */ `
+      {
+        float u = vMark.x, s = vMark.y, I = clamp(vMark.z, 0.0, 1.0) * vOld, smear = vMark.w;
+        float au = abs(u), px = fwidth(u) + 1e-4;
+        vec2 across = normalize(vInfo.xy + 1e-5), along = vec2(across.y, -across.x);
+        // Le détail fin disparaît quand il devient plus petit que le pixel.
+        float near = 1.0 - smoothstep(0.03, 0.12, fwidth(s));
+        vec4 streak = texture2D(tMacro, vec2(u * 0.11 + 0.3, s / 23.0));
+        vec4 blot = texture2D(tMacro, vXZ / 2.3);
+        // Sculptures : trois rainures en long et des pavés en travers, étirés quand le pneu glisse.
+        float groove = (1.0 - smoothstep(0.05, 0.1 + px, abs(abs(u) - 0.34))) * near;
+        float phase = fract(s * 9.0 + au * 0.7);
+        float lug = smoothstep(0.42, 0.5, abs(phase - 0.5) + 0.12) * near * (1.0 - smear);
+        vec3 col;
+        float a, rough, bump = 1.0;
+        vec2 sl;
+        if (vTone.a < 0.25) {
+          // Gomme : elle prend d'abord sur les sommets du grain, puis bouche les creux.
+          vec3 n = slope(0.0, 1.6);
+          float body = 1.0 - smoothstep(0.86 - px, 1.0, au);
+          float edge = 0.78 + 0.22 * smoothstep(0.45, 0.8, au);
+          float tex2 = mix(0.55 + 0.45 * smoothstep(0.35, 0.8, n.z), 1.0, I * 0.6);
+          a = body * edge * I * tex2 * (0.78 + 0.44 * streak.a) * (1.0 - groove * 0.45) * (1.0 - lug * 0.25);
+          a = min(a, 0.9);
+          col = vTone.rgb;
+          // À peine plus lisse que l'enrobé : un léger reflet, pas un miroir face au soleil.
+          rough = mix(0.86, 0.74, I);
+          sl = n.xy * (1.0 - 0.35 * I);
+          bump = 0.8;
+        } else {
+          bool snow = vTone.a > 0.75;
+          float layer = snow ? 4.0 : 3.0;
+          float wob = (blot.a - 0.5) * 0.22;
+          float in2 = 1.0 - smoothstep(0.84, 1.06 + px, au + wob);
+          // Bourrelet : matière repoussée sur les bords, plus haute quand le pneu glisse ou laboure.
+          float ridge = smoothstep(0.86, 1.1, au + wob) * (1.0 - smoothstep(1.2, 1.68, au + wob * 1.6));
+          float heap = ridge * (0.45 + 0.55 * vInfo.z) * (0.6 + 0.8 * blot.r);
+          vec4 m = matter(layer, 1.3, blot.g);
+          vec3 n = slope(layer, 1.3);
+          vec3 floorCol = vTone.rgb * (snow ? mix(0.75, 1.25, dot(m.rgb, vec3(0.33)) / 0.75) : mix(0.7, 1.15, smoothstep(0.04, 0.3, dot(m.rgb, vec3(0.33)))));
+          floorCol *= 1.0 - 0.22 * groove * (1.0 - smear) - (snow ? 0.2 : 0.42) * lug + (snow ? 0.16 : 0.7) * (streak.a - 0.5) * smear;
+          vec3 heapCol = snow ? m.rgb * 1.04 : m.rgb * mix(vec3(1.0), vTone.rgb / 0.05, 0.6) * 1.25;
+          col = mix(heapCol, floorCol, in2);
+          a = max(in2 * (snow ? I * 0.94 : min(1.0, I * 1.3) * 0.92), min(1.0, heap * (snow ? 0.8 : 1.5)) * I);
+          rough = snow ? mix(0.8, 0.45, in2) : mix(0.95, 0.74, in2);
+          // Pente du creux : descend vers le milieu sur les flancs, remonte hors du bourrelet.
+          float wall = smoothstep(0.62, 0.95, au + wob) * (1.0 - smoothstep(0.95, 1.2, au + wob));
+          float back = smoothstep(1.15, 1.35, au + wob) * (1.0 - smoothstep(1.45, 1.68, au + wob));
+          float dh = (wall * (0.55 + 0.35 * vInfo.z) - back * 0.4 * (0.4 + vInfo.z)) * sign(u) * I * (snow ? 1.0 : 1.7);
+          float dl = (phase < 0.5 ? 1.0 : -1.0) * lug * (snow ? 0.3 : 0.6) * in2 * I;
+          sl = n.xy * mix(0.9, 0.35, in2 * (1.0 - smear * 0.5)) - across * dh - along * dl;
+          col *= mix(1.0, 0.72, wall * I) * mix(0.7, 1.05, n.z);
+        }
+        if (a < 0.004) discard;
+        diffuseColor = vec4(col, a);
+        gRough = rough;
+        gSlope = vec4(sl, 0.0, bump);
+      }
+    `,
+    { uHead: head, uCap: capacity },
+  );
+  return mat;
+}
