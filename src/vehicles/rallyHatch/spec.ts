@@ -1,31 +1,37 @@
 /**
- * Citadine de rallye cinq portes (catégorie R5 / Rally2), d'après la planche de décoration
- * fournie par le joueur : dimensions réelles, en mètres. Même repère que la Tempête :
+ * Compacte de rallye cinq portes (catégorie R5 / Rally2), d'après les cinq vues fournies par
+ * le joueur : dimensions réelles, en mètres. L'empattement,
+ * les voies et les roues ne changent pas (la physique est la même). Même repère que la Tempête :
  * origine au sol sous le centre de la voiture, x vers l'avant, y vers le haut, z vers la droite.
  */
 export const RALLY_SPEC = {
-  length: 4.065,
+  length: 4.13,
   /** Caisse élargie (ailes rapportées). */
   width: 1.82,
   widthMirrors: 2.0,
-  height: 1.38,
+  height: 1.346,
   wheelbase: 2.555,
   groundClearance: 0.17,
   trackFront: 1.6,
   trackRear: 1.6,
-  /** Jantes 18 pouces blanches à 16 branches, pneu à flanc moyen. */
+  /** Grandes jantes à 14 branches, pneu à flanc bas (vue de côté de l'image). */
   wheelRadius: 0.33,
-  rimRadius: 0.232,
+  rimRadius: 0.277,
   tyreWidth: 0.235,
   /** Masse mini réglementaire (avec pilote et copilote, 1 230 kg). */
   mass: 1230,
-  frontOverhang: 0.828,
+  /** Porte-à-faux avant (0,86 m) : voir R_AXLE_F. */
+  frontOverhang: 0.8605,
 } as const;
 
 export const R_HALF = RALLY_SPEC.length / 2;
-export const R_AXLE_F = R_HALF - RALLY_SPEC.frontOverhang;
+/**
+ * Essieu avant, en x : il garde au bit près sa place de la première carrosserie (4,065 m de long,
+ * 0,828 m de porte-à-faux), pour que la physique de la Rafale reste exactement la même.
+ */
+export const R_AXLE_F = 4.065 / 2 - 0.828;
 export const R_AXLE_R = R_AXLE_F - RALLY_SPEC.wheelbase;
-export const R_ARCH = 0.4;
+export const R_ARCH = 0.37;
 
 export const RALLY_DATA = {
   mass: RALLY_SPEC.mass,
@@ -43,13 +49,13 @@ export const RALLY_DATA = {
   maxSteerAngle: 0.58,
   /** Points de caméra : siège baquet reculé et bas, conduite à gauche. */
   cameras: {
-    driver: { x: -0.42, y: 1.1, z: -0.36 },
+    driver: { x: -0.42, y: 1.06, z: -0.36 },
     cockpit: { x: -0.6, y: 1.16, z: -0.36 },
-    hood: { x: 0.95, y: 1.08, z: 0 },
+    hood: { x: 0.95, y: 1.02, z: 0 },
     front: { x: 2.8, y: 0.7, z: 0 },
     rear: { x: -2.9, y: 0.9, z: 0 },
     thirdPerson: { x: -6, y: 2.2, z: 0 },
   },
   /** Phares (centre des projecteurs). */
-  headlight: { x: 1.95, y: 0.62, z: 0.6 },
+  headlight: { x: 1.9, y: 0.67, z: 0.6 },
 } as const;

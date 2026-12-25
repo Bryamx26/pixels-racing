@@ -30,8 +30,8 @@ export interface Settings {
   bindings: Bindings;
   /** Limite affichée au tableau de bord (km/h) ; 0 = aucune. */
   speedLimit: number;
-  /** Couleur de la carrosserie. */
-  paint: string;
+  /** Couleur de carrosserie de chaque voiture. */
+  paints: Record<CarId, string>;
   /** Mode libre : ni chrono, ni record. */
   free: boolean;
   /** Voiture choisie au garage. */
@@ -42,13 +42,25 @@ export interface Settings {
   coDriverVoice: boolean;
 }
 
-/** Peintures du garage ; la première est celle d'origine. */
-export const PAINTS: { name: string; color: string }[] = [
-  { name: 'Bleu orage', color: '#0c4fdc' },
-  { name: 'Violet', color: '#6a34d6' },
-  { name: 'Rouge', color: '#c4231b' },
-  { name: 'Gris nuit', color: '#3a3a42' },
-];
+/** Peintures du garage, par voiture ; la première est celle d'origine. */
+export const PAINTS: Record<CarId, { name: string; color: string }[]> = {
+  tempete: [
+    { name: 'Bleu orage', color: '#0c4fdc' },
+    { name: 'Violet', color: '#6a34d6' },
+    { name: 'Rouge', color: '#c4231b' },
+    { name: 'Gris nuit', color: '#3a3a42' },
+  ],
+  rafale: [
+    { name: 'Gris acier', color: '#8a8c92' },
+    { name: 'Rouge', color: '#b3120e' },
+    { name: 'Vert', color: '#0f7a34' },
+    { name: 'Bleu', color: '#0c46b8' },
+    { name: 'Jaune', color: '#e8b400' },
+    { name: 'Orange', color: '#e0540a' },
+    { name: 'Blanc', color: '#eceded' },
+    { name: 'Noir', color: '#101113' },
+  ],
+};
 
 const KEY = 'pixels-racing.settings.v2';
 
@@ -71,7 +83,7 @@ export function defaultSettings(): Settings {
     pedals: { ...DEFAULT_PEDALS },
     bindings: mergeBindings(),
     speedLimit: 130,
-    paint: PAINTS[0].color,
+    paints: { tempete: PAINTS.tempete[0].color, rafale: PAINTS.rafale[0].color },
     free: false,
     car: 'tempete',
     event: 'valdorage',
@@ -96,11 +108,13 @@ function upgradeWheel(d: WheelConfig, saved?: Partial<WheelConfig>): WheelConfig
 /** Complète des réglages enregistrés (même anciens) avec les valeurs d'origine. */
 export function mergeSettings(raw: string | null, d: Settings): Settings {
   try {
-    const s = JSON.parse(raw ?? '{}') as Partial<Settings>;
+    // `paint` : ancien réglage, quand seule la Tempête se peignait.
+    const { paint, ...s } = JSON.parse(raw ?? '{}') as Partial<Settings> & { paint?: string };
     return {
       ...d,
       ...s,
       assists: { ...d.assists, ...s.assists },
+      paints: { ...d.paints, ...(paint ? { tempete: paint } : {}), ...s.paints },
       wheel: upgradeWheel(d.wheel, s.wheel),
       ffb: { ...d.ffb, ...s.ffb },
       touch: { ...d.touch, ...s.touch },

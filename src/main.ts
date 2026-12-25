@@ -19,6 +19,7 @@ import { LightShots } from './render/lightShots';
 import { CAMERA_MODES, CAMERA_NAMES, GameScene } from './render/scene';
 import { Studio } from './render/studio';
 import { buildTrack } from './render/trackView';
+import { loadRallyModel } from './vehicles/rallyHatch';
 import { Circuit } from './track/circuit';
 import { eventTrack, trackHash, type EventId } from './track/worlds';
 import { editorScreen } from './editor/editor';
@@ -52,6 +53,7 @@ const scene = new GameScene($<HTMLCanvasElement>('view'), { quality: settings.qu
 const track = buildTrack(circuit, Math.min(8, scene.renderer.capabilities.getMaxAnisotropy()));
 scene.scene.add(track.group);
 const car = new Vehicle(CAR, circuit.ground);
+if (def.id === 'rafale') await loadRallyModel();
 const view = new CarView(car, def.id);
 scene.cams = def.cameras;
 scene.bumperX = def.bumperX;
@@ -101,7 +103,7 @@ function apply(): void {
   forces.show(settings.showForces);
   scene.options.cockpitFov = settings.fov;
   sound.setVolume(settings.volume / 100);
-  if (def.paintable) view.sedan.materials.paint.color.set(settings.paint);
+  view.sedan.materials.paint.color.set(settings.paints[def.id]);
   if (coDriver) {
     coDriver.voice = settings.coDriverVoice;
     coDriver.volume = settings.volume / 100;

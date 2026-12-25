@@ -66,12 +66,13 @@ export function garageScreen(game: Game, studio: Studio): Screen {
   $('factMass').textContent = `${num(spec.mass)} kg`;
 
   // --- Peinture ---
-  const dots = PAINTS.map((p) => {
+  const paints = PAINTS[def.id];
+  const dots = paints.map((p) => {
     const b = document.createElement('button');
     b.style.background = p.color;
     b.ariaLabel = p.name;
     b.onclick = () => {
-      game.settings.paint = p.color;
+      game.settings.paints[def.id] = p.color;
       game.apply();
       studio.dirty = true;
       paint();
@@ -80,14 +81,9 @@ export function garageScreen(game: Game, studio: Studio): Screen {
     return b;
   });
   const paint = () => {
-    if (!def.paintable) {
-      // Décoration de rallye fixe : les teintes unies ne s'appliquent pas.
-      $('paints').hidden = true;
-      $('paintName').textContent = 'décoration rallye';
-      return;
-    }
-    PAINTS.forEach((p, i) => (dots[i].ariaPressed = String(p.color === game.settings.paint)));
-    $('paintName').textContent = PAINTS.find((p) => p.color === game.settings.paint)?.name ?? 'personnalisée';
+    const color = game.settings.paints[def.id];
+    paints.forEach((p, i) => (dots[i].ariaPressed = String(p.color === color)));
+    $('paintName').textContent = paints.find((p) => p.color === color)?.name ?? 'personnalisée';
   };
 
   // --- Caméra : au doigt, à la souris, au clavier et avec la réglette ---
