@@ -155,9 +155,11 @@ Accueil → **Mode rallye** : la **Spéciale des Crêtes** (4,2 km de piste en t
 forêt, 31 m de dénivelé, trois épingles et des lacets en descente) au volant de la **Rafale R5**.
 On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture au garage.
 
-- **Rafale R5** (`src/vehicles/rallyHatch`, `src/physics/rafale.ts`) : citadine de rallye
-  cinq portes refaite d'après la planche de décoration envoyée (vues de côté, de dessus, de
-  face et d'arrière). La carrosserie est relevée sur ces vues et la décoration est la planche
+- **Rafale R5** (`src/vehicles/rallyHatch`, `src/physics/rafale.ts`) : compacte de rallye
+  cinq portes. La carrosserie est relevée sur la deuxième image envoyée (vues de côté, de dessus
+  et de face : pavillon étroit, calandre en bandeau, grille basse en nid d'abeille), la décoration
+  vient de la première planche (vues de côté, de dessus, de face et d'arrière), recalée sur les
+  essieux de la nouvelle caisse. La décoration est la planche
   elle-même, pixel pour pixel, vitres comprises (bandeaux du pare-brise et de la lunette). Les
   marques et logos sont remplacés par des sponsors fictifs de même style (`tools/livery/build_livery.py`
   refait `livery.png`). Phares et feux sont de vraies optiques en relief (`lamps.ts`) : réflecteur,

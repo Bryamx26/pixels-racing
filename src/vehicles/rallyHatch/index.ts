@@ -1,7 +1,8 @@
 /**
- * Rafale R5 : citadine de rallye cinq portes, fidèle à la planche de décoration du joueur
- * (vert acide à l'avant, rose et cyan à l'arrière, pavillon noir, écope blanche, aileron à
- * dérives vertes, jantes blanches à 16 branches et étriers roses).
+ * Rafale R5 : compacte de rallye cinq portes. La forme suit la deuxième image du joueur (vues de
+ * côté, de dessus et de face : pavillon étroit, calandre en bandeau, grande grille basse, aileron
+ * sur le hayon) ; la décoration reste celle de la première planche (vert acide à l'avant, rose et
+ * cyan à l'arrière, pavillon noir), jantes à 16 branches et étriers roses.
  *
  * Elle expose la même interface que la Tempête (SportSedan) : le rendu, les feux, la
  * déformation de la carrosserie et la caméra embarquée marchent sans rien changer ailleurs.
@@ -10,8 +11,8 @@ import * as THREE from 'three';
 import type { SportSedan, SportSedanWheel, WheelName } from '../sportSedan';
 import { SedanLights } from '../sportSedan/lights';
 import { createMaterials } from '../sportSedan/materials';
-import { buildBody, topAt, topUV, widthAt } from './body';
-import { buildHeadlights, buildTaillights, DepthMap, lampMaterials } from './lamps';
+import { buildBody, topAt, widthAt } from './body';
+import { buildFascia, buildHeadlights, buildTaillights, DepthMap, lampMaterials } from './lamps';
 import liveryUrl from './livery.png';
 import { R_AXLE_R, RALLY_DATA, RALLY_SPEC } from './spec';
 
@@ -155,7 +156,7 @@ function buildInterior(m: ReturnType<typeof createMaterials>): THREE.Group {
   const top = (x: number) => topAt(x) - 0.07;
   const hoopX = -0.95, frontX = 0.62;
   for (const s of [-1, 1]) {
-    const zl = 0.66 * s, zu = 0.56 * s;
+    const zl = 0.66 * s, zu = 0.44 * s;
     g.add(tube(v(hoopX, 0.22, zl), v(hoopX, top(hoopX) - 0.02, zu), 0.022, cage));
     g.add(tube(v(frontX, 0.4, zl), v(0.18, top(0.18) - 0.03, zu), 0.022, cage));
     g.add(tube(v(0.18, top(0.18) - 0.03, zu), v(hoopX, top(hoopX) - 0.02, zu), 0.022, cage));
@@ -163,9 +164,9 @@ function buildInterior(m: ReturnType<typeof createMaterials>): THREE.Group {
     g.add(tube(v(frontX, 0.6, zl), v(hoopX, 0.45, zl), 0.02, cage));
     g.add(tube(v(hoopX, top(hoopX) - 0.02, zu), v(-1.75, 0.5, 0.6 * s), 0.02, cage));
   }
-  g.add(tube(v(hoopX, top(hoopX) - 0.02, -0.56), v(hoopX, top(hoopX) - 0.02, 0.56), 0.022, cage));
-  g.add(tube(v(hoopX, top(hoopX) - 0.02, -0.56), v(hoopX, 0.25, 0.64), 0.02, cage));
-  g.add(tube(v(0.18, top(0.18) - 0.03, -0.56), v(0.18, top(0.18) - 0.03, 0.56), 0.02, cage));
+  g.add(tube(v(hoopX, top(hoopX) - 0.02, -0.44), v(hoopX, top(hoopX) - 0.02, 0.44), 0.022, cage));
+  g.add(tube(v(hoopX, top(hoopX) - 0.02, -0.44), v(hoopX, 0.25, 0.64), 0.02, cage));
+  g.add(tube(v(0.18, top(0.18) - 0.03, -0.44), v(0.18, top(0.18) - 0.03, 0.44), 0.02, cage));
   // Volant (diamètre 35 cm, daim noir, repère rose en haut) : il tourne autour de sa colonne.
   const col = new THREE.Group();
   col.position.set(0.12, 0.88, -0.36);
@@ -199,25 +200,25 @@ function buildInterior(m: ReturnType<typeof createMaterials>): THREE.Group {
 function buildWing(m: ReturnType<typeof createMaterials>, lime: THREE.Material): THREE.Group {
   const g = new THREE.Group();
   g.name = 'RearWing';
-  const span = 1.38;
+  const span = 1.32;
   // Plan principal : de (−1,47 ; 1,29) à (−1,82 ; 1,35).
   const plane = new THREE.Mesh(new THREE.BoxGeometry(0.36, 0.02, span), m.blackGloss);
-  plane.position.set(-1.645, 1.318, 0);
+  plane.position.set(-1.645, 1.288, 0);
   plane.rotation.z = -0.17;
   // Volet relevé au bord de fuite.
   const flap = new THREE.Mesh(new THREE.BoxGeometry(0.07, 0.014, span), m.blackGloss);
-  flap.position.set(-1.83, 1.365, 0);
+  flap.position.set(-1.83, 1.335, 0);
   flap.rotation.z = -0.6;
   g.add(plane, flap);
   const outline: [number, number][] = [[-1.835, 1.375], [-1.773, 1.346], [-1.761, 1.29], [-1.58, 1.3], [-1.607, 1.217], [-1.777, 1.213], [-1.823, 1.254]];
   const plateGeo = new THREE.ExtrudeGeometry(new THREE.Shape(outline.map(([x, y]) => new THREE.Vector2(x, y))), { depth: 0.012, bevelEnabled: false });
   for (const s of [-1, 1]) {
     const p = new THREE.Mesh(plateGeo, lime);
-    p.position.z = s * (span / 2) - 0.006;
+    p.position.set(0, -0.03, s * (span / 2) - 0.006);
     g.add(p);
     // Mâts en col de cygne : du plan jusqu'au haut du hayon.
     const mast = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.09, 0.014), m.blackGloss);
-    mast.position.set(-1.6, 1.265, s * 0.3);
+    mast.position.set(-1.6, 1.235, s * 0.3);
     mast.rotation.z = -0.35;
     g.add(mast);
   }
@@ -271,25 +272,12 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
   glassIn.name = 'GlassInside';
   body.add(shell, inner, glass, glassIn);
 
-  // Écope de toit : blanche, avec le drapeau de la planche sur le dessus.
-  const scoopGeo = new THREE.BoxGeometry(0.57, 0.05, 0.52, 4, 1, 4);
-  {
-    const p = scoopGeo.attributes.position as THREE.BufferAttribute, uv = scoopGeo.attributes.uv as THREE.BufferAttribute;
-    for (let i = 0; i < p.count; i++) uv.setXY(i, ...topUV(p.getX(i) - 0.025, p.getZ(i)));
-  }
-  const scoop = new THREE.Mesh(scoopGeo, paint);
-  scoop.position.set(-0.025, topAt(0) + 0.018, 0);
-  scoop.rotation.z = -0.035;
-  const mouth = new THREE.Mesh(new THREE.PlaneGeometry(0.4, 0.03), m.cavity);
-  mouth.position.set(0.262, topAt(0) + 0.022, 0);
-  mouth.rotation.y = Math.PI / 2;
-  body.add(scoop, mouth);
   body.add(buildWing(m, lime));
 
   // Rétroviseurs (relevés sur la planche) : coque blanche arrondie, pied noir, miroir à l'arrière.
   const mirrorGeo = new THREE.SphereGeometry(1, 20, 12, 0, Math.PI * 2, 0, Math.PI);
   for (const s of [-1, 1]) {
-    const mx = 0.47, my = 1.05, mz = s * 0.93;
+    const mx = 0.56, my = 1.03, mz = s * 0.95;
     const shellM = new THREE.Mesh(mirrorGeo, white);
     shellM.scale.set(0.085, 0.045, 0.085);
     shellM.position.set(mx, my, mz);
@@ -324,6 +312,7 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
   lights.name = 'Lights';
   maps ??= { front: new DepthMap(bodyCache.shell, 1), rear: new DepthMap(bodyCache.shell, -1) };
   lights.add(buildHeadlights(maps.front, m, lm), buildTaillights(maps.rear, m, lm));
+  body.add(buildFascia(maps.front, lm));
   body.add(lights);
   body.add(buildInterior(m));
 
@@ -387,7 +376,10 @@ export function createRallyHatch(o: { realLights?: boolean } = {}): SportSedan {
       lime.dispose();
       rimDark.dispose();
       inside.dispose();
-      for (const mat of Object.values(lm)) mat.dispose();
+      for (const mat of Object.values(lm)) {
+        mat.map?.dispose();
+        mat.dispose();
+      }
       white.dispose();
       rimMat.dispose();
     },

@@ -1,6 +1,6 @@
 /**
- * Carrosserie de la Rafale R5, relevée sur la planche de décoration du joueur (vues de côté, de
- * dessus, de face et d'arrière, 321 px par mètre sur le côté).
+ * Carrosserie de la Rafale R5, relevée sur la deuxième image du joueur (compacte cinq portes grise,
+ * vues de côté, de dessus et de face ; 235,6 px par mètre sur le côté, empattement 2,555 m).
  *
  * La caisse est un « loft » : une suite de sections en travers, de l'arrière vers l'avant. Chaque
  * section est tirée de quelques lignes relevées sur la planche : ligne haute (hayon, pavillon,
@@ -47,27 +47,29 @@ const H = R_HALF;
 
 /** Ligne haute dans l'axe : pare-chocs arrière, hayon, pavillon, pare-brise, capot, nez. */
 export const topAt = curve([
-  [-H, 0.58], [-2.011, 0.66], [-1.965, 0.85], [-1.933, 0.92], [-1.855, 1.047], [-1.684, 1.218], [-1.466, 1.305],
-  [-1.154, 1.338], [-0.687, 1.372], [-0.282, 1.378], [0.092, 1.382], [0.248, 1.358], [0.31, 1.333],
-  [0.621, 1.121], [0.933, 0.953], [0.995, 0.93], [1.338, 0.895], [1.649, 0.85], [1.898, 0.79], [1.992, 0.73], [H, 0.64],
+  [-H, 0.34], [-2.045, 0.5], [-2.014, 0.57], [-1.985, 0.72], [-1.963, 0.83], [-1.93, 0.92], [-1.861, 0.985],
+  [-1.81, 1.036], [-1.708, 1.129], [-1.62, 1.215], [-1.556, 1.268], [-1.45, 1.288], [-1.25, 1.312], [-1.0, 1.333],
+  [-0.6, 1.346], [-0.3, 1.34], [0.0, 1.318], [0.125, 1.295], [0.227, 1.268], [0.33, 1.218], [0.48, 1.146],
+  [0.635, 1.065], [0.787, 0.98], [0.889, 0.92], [0.94, 0.913], [1.2, 0.891], [1.5, 0.849], [1.704, 0.798],
+  [1.857, 0.739], [1.959, 0.666], [2.01, 0.607], [2.045, 0.5], [H, 0.4],
 ]);
 
-/** Ligne basse : diffuseur arrière relevé, bas de caisse, lame avant. */
-export const bottomAt = curve([[-H, 0.3], [-1.95, 0.25], [-1.7, 0.2], [-1.0, 0.145], [1.0, 0.145], [1.6, 0.12], [1.95, 0.09], [H, 0.12]]);
+/** Ligne basse : bouclier arrière, bas de caisse à jupe, lame avant. */
+export const bottomAt = curve([[-H, 0.26], [-2.01, 0.15], [-1.9, 0.13], [-1.0, 0.15], [1.0, 0.15], [1.6, 0.13], [1.95, 0.1], [H, 0.16]]);
 
-/** Ceinture : bas des vitres latérales, qui remonte vers le montant arrière. */
-const beltCurve = curve([[-H, 0.95], [-1.9, 0.99], [-1.7, 1.03], [-1.45, 1.0], [-0.5, 0.975], [0.6, 0.957], [0.95, 0.945], [1.3, 0.87], [1.65, 0.82], [H, 0.6]]);
+/** Ceinture : bas des vitres latérales, qui remonte doucement vers l'arrière. */
+const beltCurve = curve([[-H, 0.9], [-1.95, 0.93], [-1.75, 0.97], [-1.55, 0.97], [-1.2, 0.952], [-0.8, 0.932], [-0.4, 0.915], [0, 0.898], [0.4, 0.882], [0.89, 0.87], [1.3, 0.84], [1.65, 0.79], [H, 0.6]]);
 export const beltAt = (x: number) => Math.min(beltCurve(x), topAt(x) - 0.035);
 
 /** Demi-largeur du pavillon (haut des vitres). */
-const roofCurve = curve([[-H, 0.62], [-1.85, 0.64], [-1.5, 0.68], [-1.0, 0.69], [0.2, 0.69], [0.6, 0.73], [0.95, 0.8], [H, 0.8]]);
+const roofCurve = curve([[-H, 0.46], [-1.85, 0.47], [-1.55, 0.5], [-1.0, 0.51], [0.2, 0.51], [0.55, 0.6], [0.89, 0.69], [H, 0.72]]);
 
 const W = RALLY_SPEC.width / 2 - 0.025;
 /** Forme vue de dessus : coins avant très arrondis, arrière plus carré. */
 function planAt(x: number): number {
-  const F0 = 1.53, R0 = -1.73;
-  if (x > F0) return Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, (x - F0) / (H - F0)), 2.5)), 1 / 2.5);
-  if (x < R0) return Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, (R0 - x) / (R0 + H)), 3)), 1 / 3);
+  const F0 = 1.52, R0 = -1.75, n = 2.6;
+  if (x > F0) return Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, (x - F0) / (H - F0)), n)), 1 / n);
+  if (x < R0) return Math.pow(Math.max(0, 1 - Math.pow(Math.min(1, (R0 - x) / (R0 + H)), n)), 1 / n);
   return 1;
 }
 /** Demi-largeur de la caisse : ailes élargies au droit des roues (caisse R5). */
@@ -141,13 +143,15 @@ function ringAt(x: number): Ring {
 /** Rôle réel d'un morceau de section, selon x et la hauteur : vitre ou tôle (montants). */
 function isGlass(part: Part, x: number, y: number): boolean {
   if (part === Part.Side) {
-    // Montant avant parallèle au pare-brise, montant milieu, montant arrière incliné.
-    const a = 0.933 - ((y - 0.953) / (1.333 - 0.953)) * 0.623 - 0.075;
-    const c = -1.46 + (y - 1.0) * 0.45;
+    // Montant avant dans le prolongement du pare-brise, montant arrière incliné (custode), montant
+    // milieu et petit montant entre la porte arrière et la custode.
+    const a = 0.219 + ((1.244 - y) / (1.244 - 0.904)) * 0.551 - 0.03;
+    const c = -1.14 - ((1.265 - y) / (1.265 - 0.97)) * 0.148;
     if (x > a || x < c) return false;
-    return x < -0.42 || x > -0.3;
+    if (x > -0.44 && x < -0.355) return false;
+    return !(x > -1.076 && x < -1.04);
   }
-  if (part === Part.Top) return (x > 0.37 && x < 0.89) || (x > -1.9 && x < -1.5);
+  if (part === Part.Top) return (x > 0.24 && x < 0.88) || (x > -1.93 && x < -1.6);
   return false;
 }
 
@@ -177,21 +181,30 @@ const CROP: Record<View, [number, number, number, number]> = {
   front: [1340, 0, 1990, 490],
   rear: [1340, 490, 1965, 980],
 };
-function uvOf(v: View, x: number, y: number, z: number, out: number[]): void {
-  const [px, py] = atlasPx(v, x, y, z);
+// La planche de décoration a été dessinée pour la première carrosserie (4,065 m) : on recale
+// chaque point de la nouvelle caisse sur l'ancienne en x (bouts et essieux), pour que bandes et
+// passages de roues tombent au bon endroit. En hauteur, la ceinture (0,9 m) et le pavillon du
+// dessin sont déjà ceux de la nouvelle caisse : rien à recaler.
+const OLD = { H: 2.0325, F: 1.2045, R: -1.3505 };
+const lerp1 = (v: number, a0: number, a1: number, b0: number, b1: number) => b0 + ((v - a0) / (a1 - a0 || 1)) * (b1 - b0);
+function warpX(x: number): number {
+  if (x < R_AXLE_R) return lerp1(x, -H, R_AXLE_R, -OLD.H, OLD.R);
+  if (x < R_AXLE_F) return lerp1(x, R_AXLE_R, R_AXLE_F, OLD.R, OLD.F);
+  return lerp1(x, R_AXLE_F, H, OLD.F, OLD.H);
+}
+function uvOf(v: View, x0: number, y0: number, z0: number, out: number[]): void {
+  const [px, py] = atlasPx(v, warpX(x0), y0, z0);
   const c = CROP[v];
   const u = Math.max(c[0] + 1, Math.min(c[2] - 1, px)), w = Math.max(c[1] + 1, Math.min(c[3] - 1, py));
   out.push(u / ATLAS, 1 - w / ATLAS);
 }
-/** UV de la vue de dessus de la planche en (x, z) (pièces posées sur le pavillon). */
-export function topUV(x: number, z: number): [number, number] {
-  const out: number[] = [];
-  uvOf('top', x, 0, z, out);
-  return [out[0], out[1]];
-}
-function viewOf(nx: number, ny: number, z: number, glass = false): View {
+function viewOf(nx: number, ny: number, z: number, glass = false, x = 0, y = 0): View {
   // Pare-brise et lunette : vus de face et de dos sur la planche (bandeaux de l'équipe).
   if (glass && Math.abs(nx) > 0.3) return nx > 0 ? 'front' : 'rear';
+  // Vitres latérales très inclinées (pavillon étroit) : toujours vues de côté.
+  if (glass) return ny > 0.92 ? 'top' : z >= 0 ? 'right' : 'left';
+  // Flancs du pavillon (montants, pavillon étroit) : vus de côté, comme sur la planche.
+  if (ny > 0.62 && y > beltAt(x) + 0.01 && Math.abs(z) > roofCurve(x) * planAt(x) - 0.02 && Math.abs(nx) < 0.5) return z >= 0 ? 'right' : 'left';
   if (ny > 0.62) return 'top';
   if (nx > 0.62) return 'front';
   if (nx < -0.62) return 'rear';
@@ -267,7 +280,8 @@ export function buildBody(): BodyGeometry {
       if (fn.lengthSq() < 1e-14) continue;
       fn.normalize();
       const zc = (P[tri[0]].z + P[tri[1]].z + P[tri[2]].z) / 3;
-      const v = viewOf(fn.x, fn.y, zc, glass);
+      const xc = (P[tri[0]].x + P[tri[1]].x + P[tri[2]].x) / 3, yc = (P[tri[0]].y + P[tri[1]].y + P[tri[2]].y) / 3;
+      const v = viewOf(fn.x, fn.y, zc, glass, xc, yc);
       for (const k of tri) {
         pos.push(P[k].x, P[k].y, P[k].z);
         nor.push(N[k].x, N[k].y, N[k].z);
