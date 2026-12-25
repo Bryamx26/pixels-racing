@@ -112,6 +112,9 @@ export interface WheelState {
   slip: number;
   /** Vitesse de glisse du pneu sur le sol (m/s), pour le crissement. */
   slideSpeed: number;
+  /** Vitesse de la bande de roulement par rapport au sol (m/s) : patinage (+) ou blocage (−), et dérive (+ = droite). */
+  slipX: number;
+  slipY: number;
   /** Couple moteur reçu, couple de frein (N·m). */
   driveTorque: number;
   brakeTorque: number;
@@ -259,6 +262,8 @@ export class Vehicle {
         mz: 0,
         slip: 0,
         slideSpeed: 0,
+        slipX: 0,
+        slipY: 0,
         driveTorque: 0,
         brakeTorque: 0,
         pressure: 0,
@@ -359,6 +364,17 @@ export class Vehicle {
     return (gear < 0 ? -gb.reverse : gb.gears[gear - 1]) * gb.final;
   }
 
+  /**
+   * Appelé après chaque pas de 1 ms, pour ce qui doit suivre les roues au plus près (traces,
+   * projections) quelle que soit la cadence d'affichage. Il lit l'état et n'y écrit jamais.
+   */
+  onStep: ((dt: number) => void) | null = null;
+
+  /** Contact de la roue `i` au dernier pas : point au sol, axe de la roue et sa droite (monde). */
+  contactOf(i: number): { readonly point: V3; readonly f: V3; readonly r: V3 } {
+    return this.contacts[i];
+  }
+
   private carry = 0;
   /** Reste de temps non simulé (< 1 ms) : le rendu prolonge le mouvement d'autant. */
   get remainder(): number {
@@ -388,6 +404,7 @@ export class Vehicle {
       if (held) this.steerInput = from + ((to - from) * (i + 1)) / n;
       else this.turnColumn(PHYS_DT, input.hands === 'driver' ? to : null, half);
       this.step(PHYS_DT, input);
+      this.onStep?.(PHYS_DT);
       this.torqueSum += this.handTorque;
       for (const k of FORCE_KEYS) sum[k] += this.now[k];
     }
@@ -673,7 +690,7 @@ export class Vehicle {
       w.kingpinTorque = 0;
 
       if (!w.contact) {
-        w.fx = w.fy = w.mz = w.slip = w.slideSpeed = 0;
+        w.fx = w.fy = w.mz = w.slip = w.slideSpeed = w.slipX = w.slipY = 0;
         w.kappa *= 0.99;
         w.alpha *= 0.99;
         w.twist *= 0.99;
@@ -683,6 +700,8 @@ export class Vehicle {
         const absVx = Math.abs(vx);
         // Glissements relaxés (semi-implicite : stable même à l'arrêt).
         const slipVel = w.omega * R - vx;
+        w.slipX = slipVel;
+        w.slipY = vy;
         // Près de la limite, la longueur de relaxation raccourcit : le pneu répond plus vite.
         const relax = Tyre.relaxScale(w.slip);
         const rl = tp.relaxLong * relax, rt = tp.relaxLat * relax;

@@ -74,6 +74,7 @@ la physique.
 | `relief` | micro-relief (couches de bruit : longueur d'onde, amplitude) : c'est lui qui fait vibrer la suspension et le volant |
 | `ffb` | réglages du retour de force pour cette surface (gain des vibrations physiques, grain artificiel coupé par défaut) |
 | `look` | rendu : matériau de base, couleur, eau, neige, brillance |
+| `fx` | traces et particules : nature de la trace, profondeur, couleurs, fumée, poussière, projections, eau |
 
 Surfaces livrées : asphalte, asphalte mouillé, asphalte gravillonné (route mixte), béton, vibreur,
 herbe, bac à graviers, gravier, terre, boue, sable, neige, glace. Mesures des tests
@@ -231,6 +232,25 @@ a du relief ; herbe, terre et graviers mélangés dans le shader ; ciel physique
 reflets tirés de la vraie scène ; ombres, occlusion ambiante, halo. Quatre niveaux de qualité,
 trois lumières (après-midi, coucher de soleil, tombée de la nuit) et résolution adaptative.
 
+### Traces et particules des roues
+
+Rien n'est déclenché par une touche : `src/physics/surfaceFx.ts` lit l'état de chaque pneu (force,
+glissement, charge, vitesse, chaleur de la gomme) et la surface sous lui, et en déduit la trace et
+le nombre de particules. La direction des projections est celle de la bande de roulement par rapport
+au sol : vers l'arrière quand la roue patine, vers l'avant quand elle est bloquée, sur le côté en dérive.
+
+- **Traces** (`tyreMarks.ts`) : gomme sur l'asphalte, ornière sculptée et bourrelet sur la terre, neige
+  tassée. C'est un ruban posé sur le sol, fait des mêmes textures ; le creux est donné par
+  l'éclairage, la géométrie du sol ne bouge pas. Les plus anciennes s'effacent quand la réserve est pleine.
+- **Particules** (`particles.ts`) : fumée, poussière, poudreuse, eau, mottes, cailloux, miettes de gomme.
+  Le processeur n'écrit qu'à la naissance ; le mouvement est calculé dans le shader.
+- Deux appels de dessin en tout, réserves fixes selon la qualité (basse 5 000 morceaux de trace et 400 particules, moyenne
+  14 000 et 1 000, haute 24 000 et 2 000, ultra 40 000 et 3 600). Un morceau fait 0,6 m au plus et il y a quatre roues :
+  la qualité haute garde environ 3,6 km de trajet sur la terre ou la neige. L'émission baisse avec la résolution adaptative.
+- `tests/effects.ts` vérifie que la conduite est identique au bit près avec et sans les effets.
+
+![Dérive sur la neige](docs/effets-neige.jpg)
+
 ## Téléphone et tablette
 
 Les commandes tactiles apparaissent toutes seules : volant à tourner au doigt (ou flèches, ou
@@ -292,5 +312,5 @@ src/ui        tableau de bord, navigation, chronos, réglages, calibrage
 src/ui/screens  un module par écran
 src/editor    éditeur de mondes (plan, profil, panneau) ; mondes enregistrés : src/track/worlds.ts
 tests         run.ts (physique), steering.ts (direction et retour de force), interface.ts (chronos,
-              réglages, touches, reprise de session), worlds.ts (éditeur et mondes enregistrés)
+              réglages, touches, reprise de session), worlds.ts (éditeur et mondes enregistrés), effects.ts (traces et particules)
 ```
