@@ -23,6 +23,8 @@ export function modesScreen(game: Game): Screen {
       void game.start();
     } else game.change({ event: 'cretes', car: 'rafale', screen: 'circuits' });
   };
+  // Course contre les pilotes IA : ses réglages d'abord.
+  $('aiRace').onclick = () => game.nav.go('race');
   $('modesBack').onclick = () => game.nav.go('home');
 
   return {
@@ -30,6 +32,8 @@ export function modesScreen(game: Game): Screen {
       const where = `${circuit.def.name}, ${game.def.name}`;
       $('playTrack').textContent = where;
       $('freeInfo').textContent = where;
+      const r = settings.race;
+      $('aiRaceInfo').textContent = r.mode === 'trial' ? `Contre-la-montre, ${r.opponents} fantômes` : `${r.opponents + 1} voitures, ${r.laps} tour${r.laps > 1 ? 's' : ''}, ${circuit.def.name}`;
       $('homeCar').textContent = game.def.name;
       $('rallyInfo').textContent = circuit.def.rally ? `${circuit.def.name}, prête` : 'Spéciale des Crêtes';
       $('homeLight').textContent = LIGHTS.find((l) => l.id === settings.ambiance)!.name;

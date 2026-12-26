@@ -8,6 +8,7 @@ import type { Ambiance, Quality } from '../render/scene';
 import { DEFAULT_ASSISTS, type Assists } from '../physics/vehicle';
 import { OPACITY, type ThemeId } from './themes';
 import { decodeLap, encodeLap, type BestLap } from './telemetry';
+import { DEFAULT_RACE, type RaceConfig } from '../race/race';
 
 /** Réglages du joueur, gardés dans le navigateur. */
 export interface Settings {
@@ -45,6 +46,8 @@ export interface Settings {
   event: EventId;
   /** Le copilote lit ses notes à voix haute (spéciales de rallye). */
   coDriverVoice: boolean;
+  /** Dernière course contre l'IA réglée (adversaires, niveau, tours, place sur la grille). */
+  race: RaceConfig;
 }
 
 /** Peintures du garage, par voiture ; la première est celle d'origine. */
@@ -95,6 +98,8 @@ export function defaultSettings(): Settings {
     car: 'tempete',
     event: 'valdorage',
     coDriverVoice: true,
+    // Sur téléphone, moins d'adversaires : chacun a sa physique complète.
+    race: { ...DEFAULT_RACE, opponents: coarsePointer() ? 3 : DEFAULT_RACE.opponents },
   };
 }
 
@@ -127,6 +132,7 @@ export function mergeSettings(raw: string | null, d: Settings): Settings {
       touch: { ...d.touch, ...s.touch },
       pedals: { ...d.pedals, ...s.pedals },
       bindings: mergeBindings(s.bindings),
+      race: { ...d.race, ...s.race },
     };
   } catch {
     return d;

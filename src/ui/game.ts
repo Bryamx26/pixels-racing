@@ -13,6 +13,7 @@ import type { Hud } from './hud';
 import type { Nav, ScreenId } from './nav';
 import type { Settings } from './settings';
 import type { LapTimer } from './telemetry';
+import type { Race } from '../race/race';
 
 export interface Game {
   settings: Settings;
@@ -33,6 +34,12 @@ export interface Game {
   light(): void;
   /** Nouvelle session depuis la grille ; mode libre ou contre-la-montre selon les réglages. */
   start(): Promise<void>;
+  /** Course contre l'IA réglée dans `settings.race`, depuis la grille. */
+  startRace(): Promise<void>;
+  /** Termine la course contre l'IA : adversaires retirés, retour au jeu seul. */
+  endRace(): void;
+  /** Course en cours, ou null. */
+  readonly race: Race | null;
   /** Reprend la session en pause, exactement là où elle en était. */
   resume(): void;
   /** Répare la voiture, en conduite comme en pause. */
