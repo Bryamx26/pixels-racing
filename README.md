@@ -116,7 +116,7 @@ glissante. Circuits → **Trois Vallées** (en Rafale R5).
 
 ## Éditeur de mondes (`src/editor`)
 
-Accueil → **Éditeur de mondes** (ou Circuits → **Mes mondes** → Éditeur de mondes). On part
+Accueil → **Jouer** → **Mes mondes** (ou Circuits → **Mes mondes** → Éditeur de mondes). On part
 d'une boucle vierge ou d'une copie d'un circuit du jeu, puis :
 
 - **Déplacer** (touche 1) : glisser un point du tracé, un relief ou un objet ; clic sur la route
@@ -153,7 +153,7 @@ construire. `tests/worlds.ts` vérifie que l'aperçu colle au circuit (longueur 
 
 ## Mode rallye
 
-Accueil → **Mode rallye** : la **Spéciale des Crêtes** (4,2 km de piste en terre étroite dans la
+Accueil → **Jouer** → **Rallye** : la **Spéciale des Crêtes** (4,2 km de piste en terre étroite dans la
 forêt, 31 m de dénivelé, trois épingles et des lacets en descente) au volant de la **Rafale R5**.
 On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture au garage.
 
@@ -297,6 +297,10 @@ au-dessus de l'image 3D (police Geist embarquée, aucune requête externe).
   chronos par secteurs, carte, limite de vitesse réglable, et la vitesse du tour comparée au
   meilleur tour tout en bas. En vue cockpit, une réglette d'angle remplace le volant dessiné. Les
   alertes (choc, dégâts, moteur calé, « Débraye ! ») n'apparaissent que si elles sont vraies.
+- **Accueil** : trois boutons, Jouer, Paramètres et Quitter. **Jouer** ouvre la page des modes
+  (`src/ui/screens/modes.ts`) : Course (contre-la-montre), Rallye, Mode libre, Circuits, Mes mondes
+  et Garage, plus Continuer quand une session est en pause. Un mode de plus = une carte `.mode`
+  dans `#modeGrid` (index.html) et son action dans `modes.ts` ; la grille se range seule.
 - **Accueil, garage, circuits, pause** : la vraie scène 3D. Une session mise en pause se reprend
   exactement au même instant, même après un passage par le garage.
 - **Paramètres → Personnalisation** : huit couleurs d'interface et l'opacité des panneaux en piste

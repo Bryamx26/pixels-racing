@@ -34,6 +34,7 @@ import { circuitsScreen } from './ui/screens/circuits';
 import { controlsScreen } from './ui/screens/controls';
 import { garageScreen } from './ui/screens/garage';
 import { homeScreen } from './ui/screens/home';
+import { modesScreen } from './ui/screens/modes';
 import { pauseScreen } from './ui/screens/pause';
 import { settingsScreen } from './ui/screens/settings';
 import { applyTheme } from './ui/themes';
@@ -388,12 +389,14 @@ document.addEventListener('visibilitychange', () => {
 // --- Écrans ---------------------------------------------------------------------------------------
 nav.onBack = (from) => {
   if (from === 'pause') game.resume();
-  else if (from === 'editor') nav.go('home');
+  else if (from === 'modes') nav.go('home');
+  else if (from === 'editor') nav.go(nav.origin === 'modes' ? 'modes' : 'home');
 };
 const studio = new Studio(scene, view, [track.group], $('garageTitle'), $('garageBand'), $('orbit'));
 const commands = controlsScreen(game);
 const screens: Partial<Record<ScreenId, Screen>> = {
   home: homeScreen(game, exit),
+  modes: modesScreen(game),
   garage: garageScreen(game, studio),
   circuits: circuitsScreen(game),
   settings: settingsScreen(game, () => {
@@ -415,13 +418,16 @@ const screens: Partial<Record<ScreenId, Screen>> = {
     },
   ),
 };
+/** Écrans posés sur la voiture en vitrine. */
+const MENU: ScreenId[] = ['home', 'modes'];
 /** La vue 3D figée derrière la pause doit être redessinée. */
 let stale = false;
 nav.onChange = (to, from) => {
   screens[from]?.hide?.();
-  if (to === 'home') {
+  if (MENU.includes(to)) {
     state = 'menu';
-    toShowcase();
+    // Entre l'accueil et les modes, la voiture reste où elle est : la vue ne saute pas.
+    if (!MENU.includes(from) || from === to) toShowcase();
   } else if (to === 'pause') {
     // Revenu d'un autre écran : la voiture a pu bouger (garage, vues du circuit).
     if (from !== 'drive') recall();
@@ -494,7 +500,7 @@ function tick(): void {
   // Onglet ralenti ou blocage : on perd du temps de jeu plutôt que d'emballer la physique.
   dt = Math.min(dt, 0.1);
   if (state !== 'drive') {
-    if (nav.screen === 'home') car.update(dt, PARKED);
+    if (MENU.includes(nav.screen)) car.update(dt, PARKED);
     return;
   }
   const { input, actions } = controls.read(dt, car.speed, CAR.steering.maxAngle, CAR.wheelbase, car.steerInput);
@@ -590,7 +596,7 @@ function frame(now: number): void {
   }
   nav.poll(now);
   screens[nav.screen]?.frame?.(dt);
-  if (nav.screen === 'home') {
+  if (MENU.includes(nav.screen)) {
     view.update(dt, { headlights: true });
     scene.showcase(car, now / 1000);
     drawScene(dt);
