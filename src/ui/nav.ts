@@ -6,9 +6,9 @@
 import { isWheelPad, pads } from '../input/controls';
 import { $, $$ } from './dom';
 
-export type ScreenId = 'home' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive' | 'editor';
+export type ScreenId = 'home' | 'modes' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive' | 'editor';
 const INNER: ScreenId[] = ['garage', 'circuits', 'settings', 'controls'];
-const TITLES: Partial<Record<ScreenId, string>> = { garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause', editor: 'Éditeur de mondes' };
+const TITLES: Partial<Record<ScreenId, string>> = { modes: 'Jouer', garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause', editor: 'Éditeur de mondes' };
 const VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
 
 /** Croix d'un volant : Chrome la donne sur l'axe 9, de −1 (haut) à 1 par huitièmes de tour. */
@@ -21,8 +21,8 @@ export function hat(v: number | undefined): [number, number] {
 
 export class Nav {
   screen: ScreenId = 'home';
-  /** Écran d'où l'on est venu : l'accueil ou la pause. */
-  origin: 'home' | 'pause' = 'home';
+  /** Écran d'où l'on est venu : l'accueil, la page des modes ou la pause. */
+  origin: 'home' | 'modes' | 'pause' = 'home';
   /** Suspend la manette et le volant (calibrage, choix d'un bouton). */
   mute = false;
   onChange: (to: ScreenId, from: ScreenId) => void = () => {};
@@ -45,11 +45,12 @@ export class Nav {
   go(to: ScreenId, focus?: string): void {
     const from = this.screen, used = document.activeElement as HTMLElement | null;
     if (used && used !== document.body) this.last.set(from, used);
-    if (to === 'home' || to === 'pause') this.origin = to;
+    if (to === 'home' || to === 'modes' || to === 'pause') this.origin = to;
     this.screen = to;
     // Sur <html> aussi : la taille de base des textes dépend de l'écran.
     document.body.dataset.screen = document.documentElement.dataset.screen = to;
     $('home').hidden = to !== 'home';
+    $('modes').hidden = to !== 'modes';
     $('pause').hidden = to !== 'pause';
     $('editor').hidden = to !== 'editor';
     const inner = INNER.includes(to);
@@ -78,7 +79,7 @@ export class Nav {
     (this.keys && first ? first : $(to)).focus({ preventScroll: true });
   }
 
-  /** Revient à l'accueil ou à la pause, selon d'où l'on vient. */
+  /** Revient à l'accueil, aux modes ou à la pause, selon d'où l'on vient. */
   back(): void {
     if (INNER.includes(this.screen)) this.go(this.origin);
     else this.onBack(this.screen);

@@ -48,7 +48,7 @@ export function circuitsScreen(game: Game): Screen {
   black.setAttribute('d', curvePath(ys, lo - 3, hi + 1));
 
   // --- Mode ---
-  const modes = $$<HTMLButtonElement>('#modes button[data-mode]');
+  const modes = $$<HTMLButtonElement>('#circuitModes button[data-mode]');
   // Épreuve : circuit ou spéciales de rallye.
   const events = $$<HTMLButtonElement>('#events button[data-event]');
   for (const b of events) {

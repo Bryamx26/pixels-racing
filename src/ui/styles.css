@@ -277,6 +277,7 @@ body[data-screen='home'] #veil { display: block; }
 .chips button:is(:hover, :focus-visible) { background: var(--lav-4); }
 .chips button svg { width: 1.25rem; height: 1.25rem; fill: none; stroke: #fff; stroke-width: 1.8; }
 #homeNav { top: 8.75rem; }
+#homeNav button:not(.play) { min-height: 3.75rem; font-size: 1.5rem; }
 #homeNav .play { height: 7.75rem; padding: 0 1.5rem 1.125rem; margin-bottom: 0.875rem; align-items: flex-end; }
 #homeNav .play b { font-size: 4.5rem; }
 #homeNav .play span, #homeNav .play svg { margin-bottom: 0.375rem; }
@@ -296,6 +297,32 @@ body[data-screen='home'] #veil { display: block; }
 .ask button { height: 3.5rem; text-align: center; }
 .soft { background: var(--soft-1); }
 .soft:is(:hover, :focus-visible) { background: var(--lav-2); }
+
+/* --- Modes de jeu : une grande carte pour la course, quatre autres à côté ---------------------------------- */
+body[data-screen='modes'] #veil { display: block; }
+#modes { background: linear-gradient(90deg, rgb(var(--night-rgb) / 0.9) 0%, rgb(var(--night-rgb) / 0.72) 45%, rgb(var(--night-rgb) / 0.4) 100%); }
+#modes .brand { --logo: var(--lav-2); }
+#modes .end { gap: 0.25rem; }
+#modes .end .lav { height: 3rem; display: flex; align-items: center; gap: 0.75rem; }
+#modes .end .lav span { font-size: 0.875rem; color: var(--ink-lav); }
+#modes .end .soft { color: #000; }
+#modes > h1 { position: absolute; left: 3.5rem; top: 7.25rem; font-size: 6.5rem; font-weight: 300; letter-spacing: -0.06em; line-height: 1; }
+#modeGrid { position: absolute; left: 3.5rem; right: 3.5rem; top: 16rem; bottom: 3.5rem; display: grid; grid-template: repeat(2, minmax(0, 1fr)) / minmax(0, 1.25fr); grid-auto-columns: minmax(0, 1fr); grid-auto-flow: column; gap: 0.25rem; }
+/* Un mode de plus : une carte .mode de plus dans #modeGrid. Les cartes se rangent par colonnes de deux ; seule en bout, la dernière prend toute la hauteur. */
+.mode:last-child:nth-child(even) { grid-row: span 2; }
+.mode { min-width: 0; min-height: 0; display: flex; flex-direction: column; justify-content: flex-end; gap: 0.5rem; padding: 1.75rem; background: rgb(var(--night-2-rgb) / 0.82); color: #fff; transition: background 0.16s, color 0.16s; }
+.mode .cap { margin-bottom: auto; color: var(--mute-2); }
+.mode b { font-size: 3rem; font-weight: 300; letter-spacing: -0.04em; line-height: 1; }
+.mode .sub { font-size: 1rem; }
+.mode .info { font-size: 0.9375rem; color: var(--lav-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.mode .info:empty { display: none; }
+.mode:is(:hover, :focus-visible), .mode.first { background: var(--lav-2); color: #000; outline: none; box-shadow: none; }
+.mode:is(:hover, :focus-visible) :is(.cap, .sub, .info), .mode.first :is(.cap, .sub, .info) { color: var(--ink-lav); }
+.mode.first { grid-row: 1 / -1; }
+.mode.first b { font-size: 6rem; letter-spacing: -0.055em; }
+.mode.first:is(:hover, :focus-visible) { background: var(--lav-3); }
+.mode:focus-visible { outline: 3px solid #fff; outline-offset: -6px; }
+.mode:active { background: #fff !important; color: #000; }
 
 /* --- Barre commune -------------------------------------------------------------------------------------- */
 #inner { background: var(--lav-1); color: #000; }
@@ -353,8 +380,8 @@ input#orbitRange { left: 50%; bottom: 15.75rem; width: 20rem; height: 2.75rem; m
 #circuitFacts { left: 3.5rem; top: 18.125rem; display: flex; gap: 3rem; }
 #circuitFacts dd { font-size: 2.5rem; font-weight: 300; letter-spacing: -0.04em; line-height: 1.25; }
 #circuitFacts dt { font-size: 0.875rem; color: var(--mute-lav); }
-#modes { left: 3.5rem; top: 26.5rem; gap: 0.75rem; }
-#modes button[aria-pressed='false']:is(:hover, :focus-visible) { background: var(--lav-2); }
+#circuitModes { left: 3.5rem; top: 26.5rem; gap: 0.75rem; }
+#circuitModes button[aria-pressed='false']:is(:hover, :focus-visible) { background: var(--lav-2); }
 #circuitMap { right: 3rem; top: 7.625rem; width: 51.25rem; height: 23.25rem; }
 /* Un nom long est écrit plus petit, pour ne pas glisser sous le plan. */
 #circuits > #circuitName.long { top: 9.5rem; font-size: 5.5rem; }
@@ -616,6 +643,17 @@ body.touch #notice { display: none; }
   .ask b { font-size: 1.875rem; }
   .ask button { height: 2.75rem; }
   body[data-screen='home'] #notice { display: none; }
+  #homeNav { grid-template-columns: 1fr; }
+  #homeNav button:not(.play) { min-height: 0; font-size: 1.0625rem; }
+  /* Modes de jeu */
+  #modes .end .lav { height: 2.5rem; padding: 0 0.875rem; font-size: 0.875rem; gap: 0.5rem; }
+  #modes .end .lav span { font-size: 0.75rem; }
+  #modes > h1 { position: static; flex: none; padding: 0.125rem 1rem 0.375rem; font-size: 2.25rem; }
+  #modeGrid { position: static; flex: 1 1 auto; min-height: 0; padding: 0 1rem 1rem; }
+  .mode { padding: 0.625rem 0.875rem; gap: 0.125rem; justify-content: flex-end; }
+  .mode .cap, .mode .sub, .mode .info { font-size: 0.75rem; line-height: 1.25; }
+  .mode b { font-size: 1.5rem; }
+  .mode.first b { font-size: 2.75rem; }
   /* Garage */
   .tile > b { font-size: 1.75rem; }
   sup { font-size: 0.8125rem; vertical-align: 0.5625rem; margin-left: 0.25rem; }
@@ -641,8 +679,8 @@ body.touch #notice { display: none; }
   #circuitFacts { padding: 0 1rem; gap: 1.5rem; }
   #circuitFacts dd { font-size: 1.25rem; line-height: 1.15; }
   #circuitFacts dt { font-size: 0.75rem; }
-  #modes { padding: 0 1rem; }
-  #modes button { height: 2.5rem; padding: 0 0.875rem; font-size: 0.875rem; white-space: nowrap; }
+  #circuitModes { padding: 0 1rem; }
+  #circuitModes button { height: 2.5rem; padding: 0 0.875rem; font-size: 0.875rem; white-space: nowrap; }
   #inner #circuits > #circuitMap { width: 100%; height: 100%; padding: 0 1rem 0.25rem; }
   #circuitMap text { font-size: 14px; }
   #inner #circuits > #relief { position: relative; }
@@ -738,7 +776,9 @@ body.touch #notice { display: none; }
 /* À l'horizontale : les colonnes de l'ordinateur, resserrées. */
 @media (orientation: landscape) and (max-width: 1199px), (orientation: landscape) and (max-height: 520px) {
   html:not([data-screen='drive']) { font-size: clamp(15px, min(2vw, var(--vh) * 5.1), 24px); }
-  #homeNav { flex: 1 1 0; min-height: 0; max-height: 22.5rem; width: min(58%, 30rem); padding: 0 0 0.375rem 1rem; grid-template-rows: 1.4fr repeat(4, 1fr); }
+  #homeNav { flex: 1 1 0; min-height: 0; max-height: 14rem; width: min(58%, 30rem); padding: 0 0 0.375rem 1rem; grid-template-rows: 1.6fr repeat(2, 1fr); }
+  #modes > h1 { font-size: 1.75rem; padding-bottom: 0.25rem; }
+  #modeGrid { padding-bottom: 0.625rem; }
   #homeBand { flex: none; height: clamp(3.25rem, var(--vh) * 19, 7.5rem); margin-top: auto; }
   #home::after { background: linear-gradient(90deg, rgb(var(--night-rgb) / 0.86) 0%, rgb(var(--night-rgb) / 0.74) 50%, rgb(var(--night-rgb) / 0) 72%); }
   #garage { grid-template: minmax(0, 1fr) minmax(5.75rem, 0.32fr) / 9.25rem minmax(0, 1fr) 11rem; }
@@ -754,7 +794,7 @@ body.touch #notice { display: none; }
   #circuits { grid-template: auto auto auto minmax(2.625rem, 0.5fr) minmax(5rem, 1fr) / repeat(4, minmax(0, 1fr)); gap: 0; }
   #inner #circuits > h1 { grid-area: 1 / 1 / 2 / 3; }
   #circuitFacts { grid-area: 2 / 1 / 3 / 3; margin: 0.375rem 0 !important; }
-  #modes { grid-area: 3 / 1 / 4 / 3; padding-bottom: 0.5rem; }
+  #circuitModes { grid-area: 3 / 1 / 4 / 3; padding-bottom: 0.5rem; }
   #inner #circuits > #circuitMap { grid-area: 1 / 3 / 4 / 5; height: 0; min-height: 100%; }
   #relief { grid-area: 4 / 1 / 5 / 5; }
   #lights { grid-area: 5 / 1 / 6 / 4; }
@@ -799,7 +839,11 @@ body.touch #notice { display: none; }
   .tabs { order: 3; width: 100%; }
   .tabs button { flex: 1 1 auto; padding: 0 0.25rem; text-align: center; }
   #home::after { background: linear-gradient(0deg, rgb(var(--night-rgb) / 0.92) 0%, rgb(var(--night-rgb) / 0.8) 48%, rgb(var(--night-rgb) / 0) 72%), linear-gradient(180deg, rgb(var(--night-rgb) / 0.72) 0%, rgb(var(--night-rgb) / 0.6) 8%, rgb(var(--night-rgb) / 0) 22%); }
-  #homeNav { margin-top: auto; padding: 0 1rem 0.625rem; grid-template-rows: 3.75rem; grid-auto-rows: 2.875rem; }
+  #homeNav { margin-top: auto; padding: 0 1rem 0.625rem; grid-template-rows: 4.25rem; grid-auto-rows: 3.25rem; }
+  #modes { background: rgb(var(--night-rgb) / 0.8); }
+  #modeGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1.3fr); grid-auto-rows: minmax(0, 1fr); grid-auto-flow: row; }
+  .mode:last-child:nth-child(even) { grid-row: auto; grid-column: 1 / -1; }
+  .mode.first { grid-row: auto; grid-column: 1 / -1; }
   #homeBand { flex: none; height: 5.25rem; }
   #homeBand .tile { width: 11.5rem; padding: 0.375rem 0.75rem; }
   #homeBand svg { height: calc(100% - 2.5625rem); }
@@ -818,7 +862,7 @@ body.touch #notice { display: none; }
   #circuits { grid-template: auto auto auto minmax(0, 1.6fr) minmax(3rem, 0.6fr) 5.5rem 4.75rem / minmax(0, 1fr); }
   #inner #circuits > h1 { padding-top: 0.5rem; }
   #circuitFacts { margin: 0.375rem 0 0.5rem !important; }
-  #modes button { flex: 1; text-align: center; }
+  #circuitModes button { flex: 1; text-align: center; }
   #inner #circuits > #circuitMap { padding: 0.375rem 1rem; }
   #settings { grid-template: auto minmax(0, calc(var(--n, 6) * 3.375rem)) minmax(9.375rem, 1fr) / minmax(0, 1fr); }
   #setTabs { display: grid; grid-template-columns: repeat(3, 1fr); }
@@ -857,6 +901,10 @@ body.touch #notice { display: none; }
 }
 @media (orientation: portrait) and (max-height: 640px) { #controls[data-tab='1'] { grid-template-rows: 2.5rem minmax(0, 1fr) 0; } }
 
+@media (orientation: landscape) and (max-height: 345px) {
+  .mode:not(.first) .sub { display: none; }
+}
+
 /* --- Contraste forcé (Windows) : l'état des boutons et les jauges gardent leurs couleurs ------------------------------- */
 @media (forced-colors: active) {
   .black, .solid, .lav, .wave, [aria-pressed], [aria-selected], [aria-checked], [aria-current], #paints button, .ticks, .gauge, .ticks i, .gauge i, input[type='range'], .tpedal, #gates .on { forced-color-adjust: none; }
@@ -869,6 +917,8 @@ body.touch #notice { display: none; }
 @keyframes draw { from { stroke-dashoffset: 100; } }
 @keyframes reveal { from { clip-path: inset(-30% 100% -30% 0); } to { clip-path: inset(-30% 0 -30% 0); } }
 .enter .list > * { animation: slide 0.55s var(--ease) both; animation-delay: calc(var(--n, 0) * 45ms); }
+.enter #modes > h1 { animation: slide 0.5s var(--ease) both; }
+.enter #modeGrid > * { animation: rise 0.45s var(--ease) both; animation-delay: calc(var(--n, 0) * 50ms); }
 .enter .page > h1:not(#garageTitle) { animation: slide 0.5s var(--ease) both; }
 .enter .page > section, .enter .tile, .enter .page > #drive { animation: rise 0.45s var(--ease) both; }
 .enter #circuitMap .line { stroke-dasharray: 100; animation: draw 1.8s cubic-bezier(0.4, 0, 0.2, 1) both; }

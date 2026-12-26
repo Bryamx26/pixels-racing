@@ -900,7 +900,7 @@ export function editorScreen(game: Game): Screen {
     plan.fit(pv);
     draw();
   };
-  $('edBack').onclick = () => nav.go('home');
+  $('edBack').onclick = () => nav.back();
   $('edDrive').onclick = () => {
     if (saveTimer) save();
     if (pv.length < 250) return status('Piste trop courte pour rouler (250 m au moins)', true);
