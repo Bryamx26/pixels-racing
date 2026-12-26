@@ -8,6 +8,7 @@ import type { Vehicle } from '../physics/vehicle';
 import type { CarId } from '../cars';
 import { createSportSedan, type SportSedan } from '../vehicles/sportSedan';
 import { createRallyHatch } from '../vehicles/rallyHatch';
+import { CarGrime } from './carLook';
 
 interface Deformable {
   attr: THREE.BufferAttribute;
@@ -31,6 +32,8 @@ export class CarView {
   /** La déformation du maillage est recalculée au plus ~15 fois par seconde. */
   private deformWait = 0;
 
+  /** Poussière, boue et neige sur la caisse ; lumière de contour. */
+  readonly grime: CarGrime;
   /** La voiture projette son ombre. */
   castsShadow = true;
 
@@ -47,6 +50,16 @@ export class CarView {
       if (o.name === 'SteeringWheelSpin') this.steeringWheel = o;
     });
     this.prepareDeform();
+    const m = this.sedan.materials;
+    this.grime = new CarGrime(car, this.group, this.sedan.body, [
+      { m: m.paint, rim: true },
+      { m: m.blackMatte, rim: false },
+      { m: m.grille, rim: false },
+      { m: m.rim, rim: false },
+      { m: m.rimMachined, rim: false },
+      { m: m.tyreWall, rim: false },
+      { m: m.housing, rim: false },
+    ]);
   }
 
   /** Copie les géométries de la caisse (partagées par défaut) et lie chaque sommet aux nœuds proches. */
@@ -155,6 +168,7 @@ export class CarView {
     this.sedan.setReverseLights(car.gear < 0);
     this.sedan.setHeadlights(opts.headlights);
     this.sedan.lights.update(dt);
+    this.grime.update(dt);
     this.deformWait -= dt;
     if (car.deformDirty && this.deformWait <= 0) {
       car.deformDirty = false;

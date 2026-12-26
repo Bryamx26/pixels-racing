@@ -7,6 +7,7 @@
 import * as THREE from 'three';
 import type { SurfaceLook } from '../physics/ground';
 import type { GroundTextures } from './textures';
+import { translucency } from './translucency';
 
 const COMMON = /* glsl */ `
   precision highp sampler2DArray;
@@ -16,6 +17,8 @@ const COMMON = /* glsl */ `
   varying vec2 vXZ;
   vec4 gSlope;
   float gRough;
+  // Part de neige du pixel : la lumière s'y diffuse sous la surface (bleutée dans les ombres propres).
+  float gSss = 0.0;
   // Deux échelles de la même matière, mélangées selon le bruit m : la répétition disparaît.
   vec4 matter(float layer, float size, float m) {
     vec2 a = vXZ / size;
@@ -38,11 +41,13 @@ const LOOK = /* glsl */ `
   uniform float uWet;
   uniform float uSnow;
   uniform float uGloss;
+  uniform float uRipple;
   uniform vec4 uColor;
   // Couleur propre d'une matière (rgb, part a) posée sur le grain du matériau de base.
   vec3 recolor(vec3 col, vec4 c) {
     float l = dot(col, vec3(0.3, 0.59, 0.11));
-    return c.a > 0.0 ? mix(col, c.rgb * (l / 0.2), c.a) : col;
+    // Le grain garde ses écarts, adoucis : un caillou clair ne devient pas un point blanc.
+    return c.a > 0.0 ? mix(col, c.rgb * mix(1.0, l / 0.2, 0.6), c.a) : col;
   }
 `;
 
@@ -54,6 +59,7 @@ function lookUniforms(look?: SurfaceLook): Record<string, THREE.IUniform> {
     uWet: { value: look?.wet ?? 0 },
     uSnow: { value: look?.snow ?? 0 },
     uGloss: { value: look?.gloss ?? 0 },
+    uRipple: { value: look?.ripples ?? 0 },
     uColor: { value: c ? new THREE.Vector4(c[0], c[1], c[2], 0.9) : new THREE.Vector4(0, 0, 0, 0) },
   };
 }
@@ -71,7 +77,8 @@ function patch(mat: THREE.MeshStandardMaterial, tex: GroundTextures, key: string
       .replace('#include <common>', `#include <common>\n${COMMON}\n${head}`)
       .replace('#include <map_fragment>', body)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
-      .replace('#include <normal_fragment_maps>', NORMAL);
+      .replace('#include <normal_fragment_maps>', NORMAL)
+      .replace('#include <lights_fragment_begin>', translucency('gSss', 'vec3(0.55, 0.78, 1.0)', 0.15, 0.5));
   };
   mat.customProgramCacheKey = () => key;
 }
@@ -128,8 +135,17 @@ export function roadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE.Mes
         // Fissures : fines dans les zones usées, certaines rebouchées au bitume.
         float worn = wear * (1.0 - hole) * smoothstep(0.5, 0.85, m1.g + (m2.r - 0.5) * 0.8);
         float cr = texture2D(tMacro, vXZ / 7.3).b;
-        float crack = (1.0 - smoothstep(0.0, 0.09 + 6.0 * min(fwidth(cr), 0.1), cr)) * worn;
+        float crw = 0.09 + 6.0 * min(fwidth(cr), 0.1);
+        float crack = (1.0 - smoothstep(0.0, crw, cr)) * worn;
         col *= 1.0 - crack * 0.55;
+        // Relief des fissures : les lèvres s'inclinent vers le fond (deux lectures de plus, seulement là où c'est usé).
+        vec2 crackSlope = vec2(0.0);
+        if (worn > 0.02) {
+          float e = 0.025;
+          float cx = 1.0 - smoothstep(0.0, crw, texture2D(tMacro, (vXZ + vec2(e, 0.0)) / 7.3).b);
+          float cz = 1.0 - smoothstep(0.0, crw, texture2D(tMacro, (vXZ + vec2(0.0, e)) / 7.3).b);
+          crackSlope = vec2(cx, cz) * worn - crack;
+        }
         float seal = band(u - (h1(floor(s / 90.0)) - 0.5) * hw * 1.2 - (m3.g - 0.5) * 1.6, 0.028) * step(0.45, h1(floor(s / 90.0) + 5.0)) * smoothstep(0.2, 0.5, wear);
         tar = max(tar, seal);
         // Joint central de pose.
@@ -162,9 +178,10 @@ export function roadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE.Mes
         col = mix(col, vec3(0.78, 0.82, 0.88), frost);
         rough = mix(rough, 0.05, uGloss * (1.0 - frost));
         rough = mix(rough, 0.7, frost);
+        gSss = frost;
         diffuseColor.rgb *= col * mix(0.72, 1.08, n.z);
         gRough = clamp(rough, uWet > 0.0 || uGloss > 0.0 ? 0.04 : 0.3, 1.0);
-        gSlope = vec4(n.xy, 0.0, bump * (1.0 - tar * 0.8));
+        gSlope = vec4(n.xy + crackSlope * 0.9 / max(bump, 0.2), 0.0, bump * (1.0 - tar * 0.8));
       }
     `,
     lookUniforms(look),
@@ -231,6 +248,7 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
         col = mix(col, over, part);
         n = mix(n, slope(4.0, 2.2), part * snowy);
         rough = mix(rough, mix(0.8, sn.a, snowy), part);
+        gSss = part * snowy;
         diffuseColor.rgb *= col * mix(0.6, 1.1, n.z) * mix(vVerge.w, 1.0, part * 0.5);
         gRough = rough;
         gSlope = vec4(n.xy, 0.0, bump);
@@ -284,6 +302,17 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
         col *= 1.0 - side * 0.08;
         vec3 n = mix(nD, nG, g);
         float rough = mix(dirt.a, grav.a, g) * (1.0 - ruts * 0.1);
+        // Sable : rides de vent, pente douce au vent et raide sous le vent, effacées dans les traces.
+        if (uRipple > 0.0) {
+          vec2 wd = vec2(0.83, 0.55);
+          float ph = dot(vXZ, wd) * 1.45 + (m2.r - 0.5) * 2.2 + (m1.g - 0.5) * 4.0 + (m3.b - 0.5) * 0.6;
+          float r = fract(ph);
+          float up = step(r, 0.72);
+          float hR = up > 0.5 ? r / 0.72 : (1.0 - r) / 0.28;
+          float k = uRipple * (1.0 - ruts * 0.9) * (1.0 - smoothstep(0.35, 0.9, fwidth(ph)));
+          n.xy -= wd * (up > 0.5 ? 0.35 : -0.9) * k;
+          col *= 1.0 + (hR - 0.55) * 0.14 * k;
+        }
         // Matière (gravier, boue, sable, neige) : couleur, eau dans les ornières, neige tassée.
         col = recolor(col * uTint, uColor);
         float wet = uWet * (0.6 + 0.4 * ruts);
@@ -300,6 +329,7 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
         col = mix(col, snowCol, cover);
         n = mix(n, nS * vec3(mix(1.0, 0.4, packed), mix(1.0, 0.4, packed), 1.0), cover);
         rough = mix(rough, mix(sn.a, 0.42, packed), cover);
+        gSss = cover * (1.0 - 0.5 * packed);
         diffuseColor.rgb *= col * mix(0.68, 1.08, n.z);
         gRough = clamp(rough, uWet > 0.0 || uSnow > 0.0 ? 0.2 : 0.55, 1.0);
         gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts) * (1.0 - 0.3 * cover));

@@ -16,7 +16,7 @@ environnement/
   loader.ts         modèles : procéduraux (asset.ts) ou GLB (modele.glb)
   kit/              géométrie, textures procédurales, matériaux PBR partagés
   vegetation/       arbre, sapin, buisson, herbe
-  terrain/          rocher, pierre, terre, neige
+  terrain/          rocher, pierre, terre, neige, eau (flaques), mare
   infrastructure/   barriere, panneau, poteau, cloture, lampadaire
   rallye/           spectateur (et commissaires), botte_de_paille, pneu, signalisation, drapeau,
                     caisse, rubalise, controle (panneaux de contrôle horaire, arrivée, stop, zone public)
@@ -45,7 +45,10 @@ Chaque dossier d'asset contient :
   sur une pente.
 - Matériaux : clés partagées (`ecorce`, `feuillage`, `roche`, `terre`, `neige`, `beton`, `bois`,
   `paille`, `caoutchouc`, `metal`, `tissu`, `signaletique`, `drapeau`, `herbe`, `plastique`,
-  `brume`), créés une fois (kit/materials.ts). Les géométries portent un groupe par matériau.
+  `brume`, `eau`), créés une fois (kit/materials.ts). Options de retouche : `sss` (lumière qui
+  traverse feuilles, herbe, drapeaux, neige), `rust` (rouille procédurale du métal).
+- Eau : `info.level` garde la surface de niveau (jamais enfoncée selon la pente) et
+  `info.maxSlope` ne la pose que sur du plat ; profondeur relative dans `aCover.x`. Les géométries portent un groupe par matériau.
 - Attributs : `position`, `normal`, `uv`, `color` (teinte, occlusion peinte) et `aCover`
   (couche de neige, mousse ou poussière : rgb + force).
 

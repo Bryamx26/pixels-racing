@@ -68,6 +68,8 @@ export interface SurfaceLook {
   snow?: number;
   /** Glace : sol lisse et réfléchissant 0..1. */
   gloss?: number;
+  /** Rides de vent (sable) 0..1 : dessin seulement, le relief physique reste celui de `relief`. */
+  ripples?: number;
 }
 
 /**
@@ -191,7 +193,7 @@ export const SURFACES: SurfaceInfo[] = [
   {
     name: 'sable', grip: 0.55, lateral: 0.47, brake: 1.1, rolling: 0.11, rough: 0.2, drag: 0.016, peakScale: 2.4, loose: 1, stiffness: 0.4, sink: 0.06,
     relief: [{ wavelength: wl(0.2), amp: 0.03 }, { wavelength: wl(1.1), amp: 0.006 }],
-    ffb: ffb(0.7, 0.05, 1.5), look: { base: 'dirt', color: [0.66, 0.55, 0.38] }, fx: soilFx([0.52, 0.42, 0.27], [0.33, 0.25, 0.15], 0.85, 0.9, 0.7),
+    ffb: ffb(0.7, 0.05, 1.5), look: { base: 'dirt', color: [0.66, 0.55, 0.38], ripples: 1 }, fx: soilFx([0.52, 0.42, 0.27], [0.33, 0.25, 0.15], 0.85, 0.9, 0.7),
   },
   {
     name: 'neige', grip: 0.36, lateral: 0.32, brake: 1.12, rolling: 0.035, rough: 0.12, drag: 0.005, peakScale: 2.2, loose: 0.5, stiffness: 0.6, sink: 0.03,

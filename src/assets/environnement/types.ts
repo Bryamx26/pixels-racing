@@ -56,6 +56,10 @@ export interface AssetInfo {
    * (0 = aucun ; 0,9 = il n'en reste qu'un sur dix au bout de la distance d'affichage).
    */
   thin?: number;
+  /** Pente du sol maximale (rad) où l'asset peut être posé (0,6 par défaut ; l'eau veut du plat). */
+  maxSlope?: number;
+  /** Surface de niveau (eau) : jamais enfoncée selon la pente, posée à la hauteur moyenne du sol. */
+  level?: boolean;
   /** Porte une ombre (niveaux de détail 0 et 1 seulement). */
   shadows: boolean;
   collision?: AssetCollision;

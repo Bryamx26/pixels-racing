@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import type { CarId } from '../cars';
 import type { Vehicle } from '../physics/vehicle';
 import { CarView } from '../render/carView';
+import { contactShadow, placeContact } from '../render/scene';
 import type { Entrant, Race } from './race';
 
 interface Shown {
@@ -21,6 +22,8 @@ interface Shown {
   /** Matériaux rendus translucides (fantômes), avec leur opacité d'origine. */
   ghost: { m: THREE.Material & { opacity: number }; base: number }[];
   shadows: boolean;
+  /** Ombre de contact sous la voiture (aucune sous un fantôme). */
+  contact: THREE.Mesh | null;
 }
 
 const GHOST_OPACITY = 0.38;
@@ -64,7 +67,9 @@ export class RaceView {
       });
     }
     this.group.add(view.group);
-    this.shown.push({ e, car, view, ghost: mats, shadows: !ghost });
+    const contact = ghost ? null : contactShadow();
+    if (contact) this.group.add(contact);
+    this.shown.push({ e, car, view, ghost: mats, shadows: !ghost, contact });
     return view;
   }
 
@@ -79,8 +84,10 @@ export class RaceView {
       sphere.radius = 3.5;
       const visible = frustum.intersectsSphere(sphere);
       s.view.group.visible = visible;
+      if (s.contact) s.contact.visible = visible;
       if (!visible) continue;
       s.view.update(dt, { headlights });
+      if (s.contact) placeContact(s.contact, s.car);
       const d = Math.hypot(p.x - cam.x, p.y - cam.y, p.z - cam.z);
       // Ombres portées seulement de près : au-delà, elles ne se voient plus et coûtent cher.
       const shadow = s.shadows && d < 45;
@@ -96,7 +103,11 @@ export class RaceView {
 
   dispose(): void {
     this.group.removeFromParent();
-    for (const s of this.shown) s.view.dispose();
+    for (const s of this.shown) {
+      s.view.dispose();
+      s.contact?.geometry.dispose();
+      (s.contact?.material as THREE.Material | undefined)?.dispose();
+    }
     this.shown.length = 0;
   }
 }
