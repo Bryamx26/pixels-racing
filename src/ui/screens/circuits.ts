@@ -6,6 +6,13 @@ import type { CircuitId } from '../../track/circuit';
 import { isWorldEvent, listWorlds, worldEvent } from '../../track/worlds';
 import type { Game, Screen } from '../game';
 import { formatTime } from '../settings';
+
+/** Spéciales par surface, rangées sous le bouton « Spéciales ». */
+const STAGES: { id: CircuitId; label: string; surface: string }[] = [
+  { id: 'causse', label: 'Causse', surface: 'Gravier' },
+  { id: 'lacets', label: 'Lacets', surface: 'Asphalte' },
+  { id: 'colblanc', label: 'Col Blanc', surface: 'Neige' },
+];
 import { curvePath, SECTORS, SPEED_HI, SPEED_LO, trackMap } from '../telemetry';
 
 export function circuitsScreen(game: Game): Screen {
@@ -52,6 +59,42 @@ export function circuitsScreen(game: Game): Screen {
       game.change(event === 'valdorage' ? { event } : { event, car: 'rafale' });
     };
   }
+  // Spéciales par surface : une liste qui s'ouvre sous « Spéciales ».
+  const stagesBtn = $<HTMLButtonElement>('stagesBtn'), stagesPop = $('stagesPop');
+  const stage = STAGES.find((st) => st.id === settings.event);
+  stagesBtn.textContent = stage?.label ?? 'Spéciales';
+  stagesBtn.ariaPressed = String(stage !== undefined);
+  const showStages = (on: boolean) => {
+    stagesPop.hidden = !on;
+    stagesBtn.ariaExpanded = String(on);
+    if (!on) return;
+    const r = stagesBtn.getBoundingClientRect();
+    stagesPop.style.left = `${r.left}px`;
+    stagesPop.style.top = `${r.bottom + 4}px`;
+    $('stagesList').replaceChildren(
+      ...STAGES.map((st) => {
+        const b = document.createElement('button');
+        b.setAttribute('role', 'menuitemradio');
+        b.setAttribute('aria-checked', String(settings.event === st.id));
+        b.textContent = st.label;
+        const info = document.createElement('span');
+        info.textContent = st.surface;
+        b.append(info);
+        b.onclick = () => {
+          showStages(false);
+          game.change({ event: st.id, car: 'rafale' });
+        };
+        return b;
+      }),
+    );
+    ($$<HTMLButtonElement>('button', stagesPop)[0] ?? stagesPop).focus();
+  };
+  stagesBtn.onclick = () => showStages(stagesPop.hidden);
+  addEventListener('pointerdown', (e) => {
+    if (!stagesPop.hidden && !stagesPop.contains(e.target as Node) && e.target !== stagesBtn) showStages(false);
+  });
+  addEventListener('resize', () => showStages(false));
+
   // Mondes de l'éditeur : une liste qui s'ouvre sous « Mes mondes ».
   const worldsBtn = $<HTMLButtonElement>('worldsBtn'), pop = $('worldsPop');
   const current = isWorldEvent(settings.event) ? circuit.def.name : null;
@@ -143,6 +186,7 @@ export function circuitsScreen(game: Game): Screen {
   return {
     hide() {
       showWorlds(false);
+      showStages(false);
     },
     show() {
       sync();
