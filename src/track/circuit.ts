@@ -8,6 +8,9 @@ import { circuitRelief } from '../physics/relief';
 import { Ground, Surface, surfaceId, type Post, type SurfaceId, type Wall } from '../physics/ground';
 import { defaultRoad, featureHeight, inZone, toTrackData, type CircuitDef, type PropKind, type TrackData } from './trackData';
 import { TROIS_VALLEES } from './stages/troisVallees';
+import { CAUSSE } from './stages/causse';
+import { LACETS } from './stages/lacets';
+import { COL_BLANC } from './stages/colBlanc';
 
 export type { CircuitDef } from './trackData';
 
@@ -71,7 +74,7 @@ export const CRETES: CircuitDef = {
   ],
 };
 
-export const CIRCUITS = { valdorage: VAL_DORAGE, cretes: CRETES, vallees: TROIS_VALLEES } as const;
+export const CIRCUITS = { valdorage: VAL_DORAGE, cretes: CRETES, vallees: TROIS_VALLEES, causse: CAUSSE, lacets: LACETS, colblanc: COL_BLANC } as const;
 export type CircuitId = keyof typeof CIRCUITS;
 
 export interface Sample {

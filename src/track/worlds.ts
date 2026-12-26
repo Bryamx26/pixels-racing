@@ -12,6 +12,9 @@
  */
 import { CIRCUITS, CRETES, VAL_DORAGE, type CircuitDef, type CircuitId } from './circuit';
 import { TROIS_VALLEES } from './stages/troisVallees';
+import { CAUSSE } from './stages/causse';
+import { LACETS } from './stages/lacets';
+import { COL_BLANC } from './stages/colBlanc';
 import { isTrackData, parseTrack, serializeTrack, toTrackData, TRACK_FORMAT, TRACK_VERSION, validateTrack, type TrackData } from './trackData';
 
 export const WORLDS_KEY = 'pixels-racing.worlds';
@@ -127,6 +130,9 @@ export const TEMPLATES: Template[] = [
   { id: 'valdorage', label: 'Copie de Val d’Orage', make: copy(VAL_DORAGE, 'Val d’Orage modifié') },
   { id: 'cretes', label: 'Copie des Crêtes', make: copy(CRETES, 'Crêtes modifiées') },
   { id: 'vallees', label: 'Copie des Trois Vallées', make: copy(TROIS_VALLEES, 'Trois Vallées modifiées') },
+  { id: 'causse', label: 'Copie du Causse', make: copy(CAUSSE, 'Causse modifié') },
+  { id: 'lacets', label: 'Copie des Lacets', make: copy(LACETS, 'Lacets modifiés') },
+  { id: 'colblanc', label: 'Copie du Col Blanc', make: copy(COL_BLANC, 'Col Blanc modifié') },
 ];
 
 // --- Épreuves ------------------------------------------------------------------------------------

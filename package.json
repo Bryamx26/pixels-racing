@@ -9,7 +9,7 @@
     "build": "vite build",
     "start": "vite build && vite preview --host",
     "typecheck": "tsc --noEmit",
-    "test": "tsx tests/run.ts && tsx tests/terrain.ts && tsx tests/steering.ts && tsx tests/interface.ts && tsx tests/worlds.ts && tsx tests/effects.ts && tsx tests/environnement.ts && tsx tests/audio.ts",
+    "test": "tsx tests/run.ts && tsx tests/terrain.ts && tsx tests/steering.ts && tsx tests/interface.ts && tsx tests/worlds.ts && tsx tests/effects.ts && tsx tests/environnement.ts && tsx tests/audio.ts && tsx tests/stages.ts",
     "assets:planches": "node tools/environnement/build.mjs --sans-glb",
     "assets:glb": "node tools/environnement/build.mjs",
     "audio:extraits": "tsx tools/audio/render.ts"
