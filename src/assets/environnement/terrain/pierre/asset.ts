@@ -46,6 +46,7 @@ export const pierre: AssetDef = {
     sink: 0.03,
     lods: [25, 70],
     drawDistance: 160,
+    thin: 0.85,
     shadows: true,
   },
   build: (variant, lod) => ({ geometry: stones(variant, lod), material: materials('roche') }),

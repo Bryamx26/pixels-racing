@@ -64,6 +64,7 @@ export const buisson: AssetDef = {
     sink: 0.08,
     lods: [35, 110],
     drawDistance: 420,
+    thin: 0.55,
     shadows: true,
   },
   build: (variant, lod) => ({ geometry: bush(variant, lod), material: materials('ecorce', 'feuillage') }),

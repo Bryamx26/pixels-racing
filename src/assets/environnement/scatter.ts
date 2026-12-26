@@ -61,9 +61,12 @@ function fill(im: THREE.InstancedMesh, list: Placement[]): void {
 }
 
 /** Matériau(x) du modèle, copiés pour la plage de distance du lot. */
-function ranged(material: THREE.Material | THREE.Material[], range: THREE.Vector2): THREE.Material | THREE.Material[] {
+function ranged(material: THREE.Material | THREE.Material[], range: THREE.Vector3): THREE.Material | THREE.Material[] {
   return Array.isArray(material) ? material.map((m) => rangedMaterial(m, range)) : rangedMaterial(material, range);
 }
+
+/** Niveau de détail qui porte l'ombre d'un asset. */
+const shadowLod = (a: AssetInfo) => (a.category === 'vegetation' && a.lods.length > 1 ? 1 : 0);
 
 export class EnvironmentLayer {
   readonly group = new THREE.Group();
@@ -73,7 +76,7 @@ export class EnvironmentLayer {
   private quality: DecorQuality = { density: 1, distance: 1 };
   private cam = new THREE.Vector3();
   /** Plages de distance par (asset, niveau), recalculées quand la qualité change. */
-  private ranges = new Map<string, THREE.Vector2>();
+  private ranges = new Map<string, THREE.Vector3>();
   /** État de la dernière image (débogage, captures). */
   readonly stats = { cells: 0, built: 0, nearBatches: 0, farBatches: 0, drawCalls: 0, instances: 0 };
 
@@ -113,10 +116,10 @@ export class EnvironmentLayer {
   }
 
   /** Plage [début, fin[ du niveau `lod` d'un asset, au réglage courant. */
-  private range(a: AssetInfo, lod: number): THREE.Vector2 {
+  private range(a: AssetInfo, lod: number): THREE.Vector3 {
     const key = `${a.id}:${lod}`;
     let r = this.ranges.get(key);
-    if (!r) this.ranges.set(key, (r = new THREE.Vector2()));
+    if (!r) this.ranges.set(key, (r = new THREE.Vector3()));
     return r;
   }
 
@@ -124,7 +127,8 @@ export class EnvironmentLayer {
     const k = this.quality.distance;
     for (const id of new Set(this.placements.map((p) => p.id))) {
       const a = info(id), L = a.lods;
-      for (let l = 0; l <= L.length; l++) this.range(a, l).set(l ? L[l - 1] * k : 0, l < L.length ? L[l] * k : a.drawDistance * k);
+      // Dernier niveau : densité progressive (une part `thin` s'efface vers la distance d'affichage).
+      for (let l = 0; l <= L.length; l++) this.range(a, l).set(l ? L[l - 1] * k : 0, l < L.length ? L[l] * k : a.drawDistance * k, l === L.length ? (a.thin ?? 0) : 0);
     }
   }
 
@@ -191,8 +195,10 @@ export class EnvironmentLayer {
 
   private finishMesh(im: THREE.InstancedMesh, a: AssetInfo, lod: number): void {
     im.computeBoundingSphere();
-    // Ombres : niveau 0 seulement (la zone d'ombre suit la voiture, ~60 m), sans doublon.
-    im.castShadow = a.shadows && lod === 0;
+    // Ombres : un seul niveau porte l'ombre (la zone d'ombre suit la voiture, ~60 m), sans doublon.
+    // La passe d'ombre ignore la plage de distance et dessine tout le lot : pour les arbres, très
+    // nombreux, c'est le niveau 1 (six fois moins de triangles) qui la porte.
+    im.castShadow = a.shadows && lod === shadowLod(a);
     im.receiveShadow = a.category !== 'ambiance' || a.id === 'debris';
     im.visible = false;
     im.name = `${a.id}:lod${lod}`;

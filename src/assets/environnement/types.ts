@@ -51,6 +51,11 @@ export interface AssetInfo {
   lods: number[];
   /** Au-delà, l'asset n'est plus dessiné (m, multiplié par le réglage de qualité). */
   drawDistance: number;
+  /**
+   * Densité progressive : part des objets effacés peu à peu sur la fin du dernier niveau de détail
+   * (0 = aucun ; 0,9 = il n'en reste qu'un sur dix au bout de la distance d'affichage).
+   */
+  thin?: number;
   /** Porte une ombre (niveaux de détail 0 et 1 seulement). */
   shadows: boolean;
   collision?: AssetCollision;

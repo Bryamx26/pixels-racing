@@ -21,7 +21,7 @@ function featherFlag(cell: SignCell, lod: number): [THREE.BufferGeometry, number
   parts.push([shade(tube([V(0, 0, 0), ...mast], [0.018, ...mast.map((_, i) => lerp(0.016, 0.008, i / n))], lod === 0 ? 6 : 3, 1), () => 0.55), 1]);
   parts.push([shade(block(0.5, 0.03, 0.06), () => 0.3), 1], [shade(block(0.06, 0.03, 0.5), () => 0.3), 1]);
   // Voile : bande accrochée au mât, largeur en plume (arrondie en haut), légère ondulation.
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], flap: number[] = [];
   const [u0, v0, u1, v1] = signUv(cell);
   const start = Math.floor(n * 0.12);
   for (let i = start; i <= n; i++) {
@@ -33,6 +33,8 @@ function featherFlag(cell: SignCell, lod: number): [THREE.BufferGeometry, number
       const bulge = k ? Math.sin(t * 3.1) * 0.05 : 0;
       pos.push(p.x + side.x * w * k, p.y + side.y * w * k, bulge);
       uv.push(lerp(u0, u1, k), lerp(v0, v1, t));
+      // Part qui flotte au vent (aCover.w) : nulle le long du mât, entière au bord libre.
+      flap.push(0, 0, 0, k * (0.6 + 0.4 * t));
     }
     if (i < n) {
       const a = (i - start) * 2;
@@ -42,6 +44,7 @@ function featherFlag(cell: SignCell, lod: number): [THREE.BufferGeometry, number
   const sail = new THREE.BufferGeometry();
   sail.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   sail.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  sail.setAttribute('aCover', new THREE.Float32BufferAttribute(flap, 4));
   sail.setIndex(idx);
   sail.computeVertexNormals();
   parts.push([sail, 0]);
@@ -53,16 +56,19 @@ function banner(lod: number): [THREE.BufferGeometry, number][] {
   const parts: [THREE.BufferGeometry, number][] = [];
   for (const s of [-1, 1]) parts.push([shade(tube([V(s * L / 2, 0, 0), V(s * L / 2, top + 0.05, 0)], [0.025, 0.025], lod === 0 ? 8 : 4, 1, true), () => 0.6), 1]);
   const [u0, v0, u1, v1] = signUv(SIGN.banner);
-  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [], flap: number[] = [];
   for (let i = 0; i <= n; i++) {
     const t = i / n, x = -L / 2 + t * L, sag = Math.sin(t * Math.PI) * 0.06, wave = Math.sin(t * 9) * 0.02;
     pos.push(x, top - sag * 0.4, wave, x, top - H - sag, wave);
     uv.push(lerp(u0, u1, t), v1, lerp(u0, u1, t), v0);
+    // Banderole tendue : elle ne flotte qu'un peu, surtout au milieu et en bas.
+    flap.push(0, 0, 0, Math.sin(t * Math.PI) * 0.15, 0, 0, 0, Math.sin(t * Math.PI) * 0.35);
     if (i < n) idx.push(i * 2, i * 2 + 1, i * 2 + 2, i * 2 + 1, i * 2 + 3, i * 2 + 2);
   }
   const cloth = new THREE.BufferGeometry();
   cloth.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   cloth.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  cloth.setAttribute('aCover', new THREE.Float32BufferAttribute(flap, 4));
   cloth.setIndex(idx);
   cloth.computeVertexNormals();
   parts.push([cloth, 0]);

@@ -103,6 +103,7 @@ export const debris: AssetDef = {
     sink: 0.02,
     lods: [20, 55],
     drawDistance: 120,
+    thin: 0.85,
     shadows: true,
   },
   build: (variant, lod) => ({ geometry: debrisModel(variant, lod), material: materials('ecorce', 'feuillage', 'roche') }),

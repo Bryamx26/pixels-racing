@@ -9,9 +9,12 @@ import { Circuit, KERB_W, STEP, type Sample } from '../track/circuit';
 import { dirtRoadMaterial, roadMaterial, vergeMaterial } from './groundMaterial';
 import { seeded, tileFbm } from './noise';
 import { bannerTexture, boardTexture, groundTextures, kerbTexture, type GroundTextures } from './textures';
-import { biomeOf, placeEnvironment, type Biome } from '../assets/environnement/placement';
+import { biomeOf, lightShaftSpots, placeEnvironment, type Biome } from '../assets/environnement/placement';
 import { AssetLibrary, type ModelSource } from '../assets/environnement/loader';
 import { EnvironmentLayer } from '../assets/environnement/scatter';
+import { settingFor, type Setting } from '../assets/environnement/ambiances';
+import { EnvironmentLive } from '../assets/environnement/live';
+import { LightShafts } from '../assets/environnement/ambiance/rayons';
 import { GrassTufts } from './vegetation';
 
 class Strip {
@@ -44,6 +47,10 @@ export interface TrackView {
   environment: EnvironmentLayer;
   /** Milieu (forêt, terre, neige, asphalte) de chaque échantillon de piste. */
   biomes: Biome[];
+  /** Cadre d'ambiance (forêt, montagne, neige, campagne, collines) : paysage, brume, air. */
+  setting: Setting;
+  /** Vent, public, lumière sous les arbres, rayons de soleil : à mettre à jour à chaque image. */
+  live: EnvironmentLive;
 }
 
 /** Trajectoire approchée (corde dans les virages) et gomme déposée, par échantillon. */
@@ -100,7 +107,8 @@ export function buildTrack(c: Circuit, anisotropy: number, decor: ModelSource = 
     return [l.color[0] * w * a, l.color[1] * w * a, l.color[2] * w * a, a];
   };
   // Décor : tout est placé d'un coup (déterministe), dessiné ensuite case par case.
-  const placements = placeEnvironment(c);
+  const setting = settingFor(c);
+  const placements = placeEnvironment(c, { setting });
   // Ombre douce au pied des arbres, posée sur les sommets du terrain.
   const spots = placements.filter((p) => p.id === 'arbre' || p.id === 'sapin');
   // Colonnes de la chaussée : assez de sommets pour que l'usure varie en travers.
@@ -267,7 +275,7 @@ export function buildTrack(c: Circuit, anisotropy: number, decor: ModelSource = 
       if (i < nx && j < nz) st.idx.push(k, k + nx + 1, k + 1, k + 1, k + nx + 1, k + nx + 2);
     }
     add(st, vergeMat, 'Terrain', { aVerge: [attr, 4], aTint: [tint, 4] });
-    root.add(buildHills(c));
+    root.add(buildRelief(c, setting));
   }
 
   // --- Rails de sécurité ------------------------------------------------------------------------
@@ -277,6 +285,9 @@ export function buildTrack(c: Circuit, anisotropy: number, decor: ModelSource = 
   // Arbres, rochers, public, obstacles de la piste… : bibliothèque d'environnement (instances, LOD).
   const environment = new EnvironmentLayer(placements, new AssetLibrary(decor));
   root.add(environment.group);
+  const shafts = new LightShafts(lightShaftSpots(c, setting));
+  root.add(shafts.mesh);
+  const live = new EnvironmentLive(placements, shafts, setting, c.bounds);
   const tufts = new GrassTufts(c);
   root.add(tufts.group);
   root.add(buildGantry(c));
@@ -285,7 +296,7 @@ export function buildTrack(c: Circuit, anisotropy: number, decor: ModelSource = 
     root.add(buildPits(c));
     root.add(buildBoards(c));
   }
-  return { group: root, tufts, textures: tex, environment, biomes: c.samples.map((smp) => biomeOf(c, smp)) };
+  return { group: root, tufts, textures: tex, environment, biomes: c.samples.map((smp) => biomeOf(c, smp)), setting, live };
 }
 
 /**
@@ -360,34 +371,98 @@ function buildBarrier(edge: { x: number; y: number; z: number }[], left: boolean
   return g;
 }
 
-/** Montagnes boisées autour de la carte : ferment l'horizon. */
-function buildHills(c: Circuit): THREE.Mesh {
+/**
+ * Reliefs autour de la carte, en deux plans : des collines boisées qui prolongent le terrain, puis
+ * une chaîne lointaine (crêtes nettes) dont la hauteur, la roche et la neige suivent le cadre
+ * d'ambiance. Couleur par sommet : bois, prés, roche (pentes raides et altitude), neige.
+ * La brume y est plus légère que sur la piste (air plus sec au loin, silhouettes bleutées
+ * lisibles), et rejoint la brume normale au bord de la carte.
+ */
+function buildRelief(c: Circuit, st: Setting): THREE.Group {
   const { x0, z0, x1, z1 } = c.bounds;
   const cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, hx = (x1 - x0) / 2, hz = (z1 - z0) / 2;
-  const A = 180, R = 14;
-  const st = new Strip();
-  const col: number[] = [];
-  for (let r = 0; r <= R; r++)
-    for (let a = 0; a <= A; a++) {
-      const an = ((a % A) / A) * Math.PI * 2, dx = Math.cos(an), dz = Math.sin(an);
-      const t = r / R, rim = Math.min(hx / Math.max(1e-3, Math.abs(dx)), hz / Math.max(1e-3, Math.abs(dz)));
-      const d = rim * 0.985 + t * 1900, x = cx + dx * d, z = cz + dz * d;
-      const n = noise2(x * 0.0022, z * 0.0022) + noise2(x * 0.006, z * 0.006) * 0.45 + noise2(x * 0.017, z * 0.017) * 0.16;
-      const rise = Math.min(1, t * 2.2);
-      st.pos.push(x, -4 + rise * rise * (3 - 2 * rise) * (105 + n * 95), z);
-      st.uv.push(0, 0);
-      const v = 0.75 + noise2(x * 0.021, z * 0.021) * 0.3;
-      col.push(0.05 * v, 0.075 * v, 0.034 * v);
-      if (r < R && a < A) {
-        const k = r * (A + 1) + a;
-        st.idx.push(k, k + 1, k + A + 1, k + 1, k + A + 2, k + A + 1);
+  const H = st.hills;
+  const group = new THREE.Group();
+  group.name = 'Reliefs';
+  const ridge = (x: number, z: number, f: number) => 1 - Math.abs(noise2(x * f, z * f));
+  /** Un anneau de relief : de `from` à `to` m au-delà du bord de la carte. */
+  const ring = (from: number, to: number, A: number, R: number, height: (x: number, z: number, t: number) => number, far: boolean) => {
+    const W = A + 1, pos = new Float32Array(W * (R + 1) * 3), idx: number[] = [];
+    for (let r = 0; r <= R; r++)
+      for (let a = 0; a <= A; a++) {
+        const an = ((a % A) / A) * Math.PI * 2, dx = Math.cos(an), dz = Math.sin(an);
+        const rim = Math.min(hx / Math.max(1e-3, Math.abs(dx)), hz / Math.max(1e-3, Math.abs(dz)));
+        const t = r / R, d = rim * 0.985 + from + (to - from) * Math.pow(t, 1.2), x = cx + dx * d, z = cz + dz * d;
+        pos.set([x, height(x, z, t), z], (r * W + a) * 3);
+        if (r < R && a < A) {
+          const k = r * W + a;
+          idx.push(k, k + 1, k + W, k + 1, k + W + 1, k + W);
+        }
       }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    g.setIndex(idx);
+    g.computeVertexNormals();
+    // Couleur : bois et prés en bas, roche sur les pentes raides et en altitude, neige au-dessus.
+    const N = g.attributes.normal, col = new Float32Array(pos.length);
+    for (let k = 0; k < pos.length / 3; k++) {
+      const x = pos[k * 3], y = pos[k * 3 + 1], z = pos[k * 3 + 2], ny = N.getY(k);
+      const n = noise2(x * 0.013, z * 0.013) * 0.5 + noise2(x * 0.05, z * 0.05) * 0.25;
+      const woodK = THREE.MathUtils.clamp(0.55 + n * 1.2 + (far ? -0.15 : 0.1), 0, 1);
+      let r = H.grass[0] + (H.wood[0] - H.grass[0]) * woodK, gg = H.grass[1] + (H.wood[1] - H.grass[1]) * woodK, b = H.grass[2] + (H.wood[2] - H.grass[2]) * woodK;
+      const rockK = THREE.MathUtils.clamp((y - H.rock) / 120 + n * 0.6, 0, 1) * 0.85 + THREE.MathUtils.clamp((0.62 - ny) * 3, 0, 1) * 0.5;
+      const rk = Math.min(1, rockK);
+      r += (0.1 - r) * rk;
+      gg += (0.095 - gg) * rk;
+      b += (0.09 - b) * rk;
+      const snowK = THREE.MathUtils.clamp((y - H.snow) / 60 + n * 0.8, 0, 1) * THREE.MathUtils.clamp((ny - 0.45) * 3, 0.15, 1);
+      r += (0.72 - r) * snowK;
+      gg += (0.75 - gg) * snowK;
+      b += (0.8 - b) * snowK;
+      // Mouchetis des houppiers (masses d'arbres) sur les pentes boisées.
+      const speck = 1 + (noise2(x * 0.11, z * 0.11) * 0.18) * (1 - rk) * (1 - snowK);
+      col.set([r * speck, gg * speck, b * speck], k * 3);
     }
-  const g = st.build();
-  g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3));
-  const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide }));
-  m.name = 'Montagnes';
-  return m;
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+    const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1, side: THREE.DoubleSide });
+    m.onBeforeCompile = (sh) => {
+      sh.uniforms.uRelief = { value: st.air.reliefFog };
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', '#include <common>\nuniform float uRelief;').replace(
+        '#include <fog_fragment>',
+        `#ifdef USE_FOG
+          #ifdef FOG_EXP2
+            float reliefK = mix(1.0, uRelief, smoothstep(700.0, 2600.0, vFogDepth));
+            float fogF = 1.0 - exp(-fogDensity * fogDensity * vFogDepth * vFogDepth * reliefK);
+            gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, fogF);
+          #else
+            #include <fog_fragment>
+          #endif
+        #endif`,
+      );
+    };
+    m.customProgramCacheKey = () => 'reliefs';
+    const mesh = new THREE.Mesh(g, m);
+    mesh.name = far ? 'Montagnes' : 'Collines';
+    mesh.receiveShadow = false;
+    return mesh;
+  };
+  // Collines : montent depuis le bord de la carte, ondulées.
+  group.add(
+    ring(0, 1100, 200, 16, (x, z, t) => {
+      const n = noise2(x * 0.0022, z * 0.0022) + noise2(x * 0.006, z * 0.006) * 0.45 + noise2(x * 0.017, z * 0.017) * 0.16;
+      const rise = Math.min(1, t * 2.4);
+      return -4 + rise * rise * (3 - 2 * rise) * H.near * (0.6 + n * 0.45);
+    }, false),
+  );
+  // Chaîne lointaine : crêtes en arêtes, sommets plus hauts au fond.
+  group.add(
+    ring(900, 3300, 240, 18, (x, z, t) => {
+      const base = ridge(x + 900, z - 400, 0.0009) * 0.55 + ridge(x, z, 0.0023) * 0.3 + ridge(x - 300, z + 200, 0.006) * 0.15;
+      const rise = THREE.MathUtils.smoothstep(t, 0, 0.35) * (1 - THREE.MathUtils.smoothstep(t, 0.85, 1) * 0.6);
+      return -10 + rise * H.far * Math.pow(base, 1.6) * 1.3 + H.near * 0.5 * rise;
+    }, true),
+  );
+  return group;
 }
 
 /** Repère local d'un échantillon : origine au centre de la piste, x le long, z à droite. */

@@ -4,7 +4,8 @@
  * s'enfonce, tirage reproductible, milieux respectés ; et catalogue cohérent (niveaux de détail).
  */
 import { ASSETS, info } from '../src/assets/environnement/catalogue';
-import { biomeOf, placeEnvironment, TrackQuery } from '../src/assets/environnement/placement';
+import { biomeOf, forestMask, lightShaftSpots, placeEnvironment, sightClearance, TrackQuery } from '../src/assets/environnement/placement';
+import { SETTING_IDS, settingFor } from '../src/assets/environnement/ambiances';
 import { Circuit, CIRCUITS } from '../src/track/circuit';
 
 let failed = 0;
@@ -81,7 +82,36 @@ for (const id of Object.keys(CIRCUITS) as (keyof typeof CIRCUITS)[]) {
     l.push(p);
   }
   check(`${c.def.name} : pas d'objets imbriqués`, overlaps === 0, `${overlaps}`);
+
+  // Cadre d'ambiance et vraie forêt : beaucoup d'arbres, plusieurs essences, des bois et des clairières.
+  const st = settingFor(c);
+  const trees = list.filter((p) => p.id === 'arbre' || p.id === 'sapin');
+  const species = new Set(trees.map((p) => `${p.id}:${p.variant}`));
+  const wood = forestMask(st);
+  const inWood = trees.filter((p) => wood(p.x, p.z) > 0).length / Math.max(1, trees.length);
+  check(`${c.def.name} : forêt (${st.name})`, trees.length > st.forest.trees * 0.6 && species.size >= 4 && inWood > (st.forest.cover < -0.3 ? 0.5 : 0.8), `${trees.length} arbres, ${species.size} essences, ${(inWood * 100).toFixed(0)} % dans les bois`);
+
+  // Visibilité : rien de haut à l'intérieur des virages, dans le dégagement de la corde.
+  const sight = sightClearance(c);
+  const blocking = list.filter((p) => {
+    if (!['arbre', 'sapin', 'buisson'].includes(p.id)) return false;
+    const b = q.beyond(p.x, p.z);
+    return b.sample >= 0 && b.beyond < sight[b.u < 0 ? 0 : 1][b.sample] - 0.01;
+  });
+  check(`${c.def.name} : sorties de virage dégagées`, blocking.length === 0, `${blocking.length} objets hauts dans le dégagement`);
+
+  if (c.def.rally) {
+    const marshals = fans.filter((p) => p.variant >= 8).length, tape = list.filter((p) => p.id === 'rubalise').length, boards = list.filter((p) => p.id === 'controle').length;
+    check(`${c.def.name} : commissaires, rubalise, panneaux de contrôle`, marshals >= 4 && tape > 50 && boards >= 3, `${marshals} commissaires, ${tape} éléments de rubalise, ${boards} panneaux`);
+    const shafts = lightShaftSpots(c, st);
+    const shaftOnRoad = shafts.filter((p) => q.beyond(p.x, p.z).beyond < 2).length;
+    check(`${c.def.name} : rayons de soleil hors de la route`, shaftOnRoad === 0 && (st.shafts === 0 || shafts.length > 3), `${shafts.length} rayons`);
+  }
 }
+
+// Chaque cadre d'ambiance sert au moins à une épreuve.
+const used = new Set((Object.keys(CIRCUITS) as (keyof typeof CIRCUITS)[]).map((id) => settingFor(new Circuit(CIRCUITS[id])).id));
+check('Cinq cadres d’ambiance utilisés', SETTING_IDS.every((id) => used.has(id)), [...used].join(', '));
 
 if (failed) {
   console.log(`\n${failed} test(s) en échec`);

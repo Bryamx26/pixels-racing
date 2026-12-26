@@ -1,7 +1,7 @@
 /**
  * Sapin (épicéa) : tronc droit jusqu'à la pointe, verticilles de branches qui retombent,
  * rameaux d'aiguilles le long de chaque branche, chicots secs en bas du tronc.
- * Variante 4 : le même sapin chargé de neige (forêts d'altitude).
+ * Variante 4 : le même sapin chargé de neige (forêts d'altitude). Variante 5 : pin sylvestre.
  *
  * Niveaux de détail : 0 = branches et rameaux ; 1 = rameaux seuls ; 2 = silhouettes croisées.
  */
@@ -27,7 +27,62 @@ const SHAPES: Shape[] = [
 
 const SNOW: [number, number, number] = [0.92, 0.94, 0.98];
 
+/**
+ * Pin sylvestre : long fût nu, écorce orangée en haut, houppier en parasol de quelques branches
+ * tortueuses terminées par des touffes d'aiguilles.
+ */
+export function pine(lod: number): THREE.BufferGeometry {
+  const r = rng(1777);
+  const H = 17, base = H * 0.56;
+  const parts: [THREE.BufferGeometry, number][] = [];
+  const tint: [number, number, number] = [0.7, 0.8, 0.66];
+  if (lod === 2) {
+    for (let k = 0; k < 3; k++) {
+      const m = new THREE.Matrix4().makeRotationY((k * Math.PI) / 3 + 0.5);
+      const g = card(7.5, H, leafUv(LEAF.crownShape), m, true);
+      parts.push([shade(normals(g, (p) => V(p.x, H * 0.1, p.z).normalize().add(V(0, 0.5, 0))), () => tint), 1]);
+    }
+    return assemble(parts);
+  }
+  const rings = lod === 0 ? 10 : 5;
+  const trunkPts = Array.from({ length: rings + 1 }, (_, i) => {
+    const t = i / rings;
+    return V(Math.sin(t * 3.1) * 0.25, t * H * 0.94, Math.cos(t * 2.3) * 0.18 - 0.18);
+  });
+  const trunkR = trunkPts.map((_, i) => 0.3 * (lerp(1, 0.18, i / rings) + 0.4 * Math.exp(-(i / rings) * 16)));
+  // Écorce rouge-brun en bas, orangée et lisse en haut (teinte par sommet).
+  parts.push([shade(tube(trunkPts, trunkR, lod === 0 ? 8 : 5, 1.2), (p) => {
+    const t = Math.min(1, p.y / H), ao = Math.min(1, 0.62 + p.y * 0.1);
+    return [ao * lerp(0.95, 1.45, t), ao * lerp(0.9, 0.95, t), ao * lerp(0.9, 0.7, t)];
+  }), 0]);
+  const branches = lod === 0 ? 9 : 6;
+  for (let i = 0; i < branches; i++) {
+    const t = i / (branches - 1);
+    const y = lerp(base, H * 0.93, t);
+    const a = i * 2.39996 + r() * 0.5;
+    const dir = V(Math.cos(a), lerp(0.25, 0.7, t), Math.sin(a));
+    const len = lerp(3.4, 1.4, t) * (0.85 + r() * 0.3);
+    const start = V(Math.sin((y / H) * 3.1) * 0.25, y, Math.cos((y / H) * 2.3) * 0.18 - 0.18);
+    const pts = bough(r, start, dir, len, lod === 0 ? 5 : 3, 0.25, 0.4);
+    if (lod === 0 || i % 2 === 0) parts.push([shade(tube(pts, pts.map((_, k) => lerp(0.09 * (1 - t * 0.5), 0.02, k / (pts.length - 1))), lod === 0 ? 5 : 3, 1), () => [1.2, 0.85, 0.65]), 0]);
+    // Touffes d'aiguilles au bout et sur la seconde moitié : cartes presque à plat (parasol).
+    const tufts = lod === 0 ? 4 : 2;
+    for (let k = 0; k < tufts; k++) {
+      const at = pts[Math.min(pts.length - 1, Math.floor(lerp(0.45, 1, k / Math.max(1, tufts - 1)) * (pts.length - 1)))];
+      for (let c = 0; c < (lod === 0 ? 3 : 2); c++) {
+        const s = range(r, 1.5, 2.3) * (lod === 0 ? 1 : 1.5);
+        const m = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(-Math.PI / 2 + (r() - 0.5) * 0.7, (r() - 0.5) * 0.7, r() * 6.28)).setPosition(at.clone().add(V(r() - 0.5, (r() - 0.3) * 0.5, r() - 0.5).multiplyScalar(0.8)));
+        const g = card(s, s * 0.8, leafUv(LEAF.pine, r() < 0.5 ? [0, 0, 1, 0.5] : [0, 0.5, 1, 1]), m);
+        const ao = lerp(0.7, 1.05, t) * (0.9 + r() * 0.15);
+        parts.push([shade(normals(g, (p) => V(p.x, 1.2, p.z + 0.18).normalize()), () => [tint[0] * ao, tint[1] * ao, tint[2] * ao]), 1]);
+      }
+    }
+  }
+  return assemble(parts);
+}
+
 export function fir(variant: number, lod: number): THREE.BufferGeometry {
+  if (variant === 4) return pine(lod);
   const snowy = variant === 3;
   const S = SHAPES[variant % 3];
   const r = rng(1301 + (variant % 3) * 41);
@@ -113,16 +168,17 @@ export const sapin: AssetDef = {
     name: 'Sapin',
     category: 'vegetation',
     folder: 'vegetation/sapin',
-    variants: 4,
-    variantNames: ['épicéa', 'épicéa élancé', 'jeune sapin', 'sapin enneigé'],
+    variants: 5,
+    variantNames: ['épicéa', 'épicéa élancé', 'jeune sapin', 'sapin enneigé', 'pin sylvestre'],
     radius: 0.5,
     reach: 3,
     height: 14,
     scale: [0.75, 1.2],
     align: 'vertical',
     sink: 0.15,
-    lods: [60, 200],
-    drawDistance: 1500,
+    lods: [55, 175],
+    drawDistance: 1600,
+    thin: 0.3,
     shadows: true,
     collision: { radius: 0.35, height: 8 },
   },

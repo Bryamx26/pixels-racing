@@ -1,7 +1,7 @@
 /**
  * Spectateurs : silhouettes humaines complètes (chaussures, jambes, bassin, buste, bras en deux
  * parties, mains, cou, tête et couvre-chef), quatre attitudes et huit tenues. Ils regardent +z
- * (la route, une fois posés). Aucun visage détaillé : à la distance d'une spéciale, la silhouette
+ * (la route, une fois posés). Deux tenues de commissaire (variantes 8 et 9). Aucun visage détaillé : à la distance d'une spéciale, la silhouette
  * et les couleurs suffisent, et le modèle reste léger.
  */
 import * as THREE from 'three';
@@ -34,7 +34,13 @@ const OUTFITS: Outfit[] = [
   { jacket: C(0x6b6b6b), trim: C(0x2b2b2b), legs: C(0x262b33), shoes: C(0x30261c), skin: C(0xf0c9a8), hat: 'beanie', hatColor: C(0xc0392b) },
   { jacket: C(0xd9b21e), trim: C(0x222222), legs: C(0x2e3b55), shoes: C(0x2b2b2b), skin: C(0xb07a55), hat: 'none', hatColor: C(0x000000) },
   { jacket: C(0x14161a), trim: C(0x3d7bd9), legs: C(0x15171b), shoes: C(0x8a8a8a), skin: C(0xdcae8c), hat: 'cap', hatColor: C(0xf2f2f2) },
+  // Commissaires de course : combinaison orange à bandes réfléchissantes, casquette blanche.
+  { jacket: C(0xf2600c), trim: C(0xdedfd6), legs: C(0xe0560a), shoes: C(0x1e1e1e), skin: C(0xd2a07e), hat: 'cap', hatColor: C(0xf4f4f4) },
+  { jacket: C(0xf2600c), trim: C(0xdedfd6), legs: C(0x23262d), shoes: C(0x2a2622), skin: C(0x9a6644), hat: 'beanie', hatColor: C(0xf2600c) },
 ];
+
+/** Variantes des commissaires (jamais tirées pour le public). */
+export const MARSHALS = [8, 9];
 
 type Pose = 'pockets' | 'wave' | 'photo' | 'crossed';
 const POSES: Pose[] = ['pockets', 'wave', 'photo', 'crossed'];
@@ -93,6 +99,16 @@ export function person(variant: number, lod: number): THREE.BufferGeometry {
     if (lod < 2) add(blob(0, (d) => d.multiplyScalar(0.045)).translate(c.x, c.y, c.z), o.skin);
   }
   if (pose === 'photo' && lod < 2) add(block(0.09, 0.15, 0.012, 0, 1.49, 0.31), C(0x111111));
+  if (variant >= 8) {
+    // Bandes réfléchissantes autour du buste et des jambes.
+    for (const y of [1.1, 1.26]) add(lathe([[0.19, y], [0.2, y + 0.05]], rad + 2).scale(1, 1, 0.64), o.trim);
+    if (lod < 2) for (const sx of [-1, 1]) add(tube([V(sx * 0.1, 0.3, 0.012), V(sx * 0.1, 0.36, 0.014)], [0.075, 0.075], rad, 1), o.trim);
+    // Le second tient un drapeau jaune au bout du bras levé.
+    if (variant === 9) {
+      add(tube([V(0.4, 1.86, 0.08), V(0.43, 2.42, 0.08)], [0.012, 0.01], 4, 1), C(0x333333));
+      add(block(0.5, 0.34, 0.01, 0.68, 2.24, 0.08), C(0xf4c20d));
+    }
+  }
   return assemble(parts);
 }
 
@@ -102,8 +118,8 @@ export const spectateur: AssetDef = {
     name: 'Spectateur',
     category: 'rallye',
     folder: 'rallye/spectateur',
-    variants: 8,
-    variantNames: ['mains dans les poches', 'salue', 'photographie', 'bras croisés', 'capuche', 'bonnet', 'veste jaune', 'casquette blanche'],
+    variants: 10,
+    variantNames: ['mains dans les poches', 'salue', 'photographie', 'bras croisés', 'capuche', 'bonnet', 'veste jaune', 'casquette blanche', 'commissaire', 'commissaire au drapeau'],
     radius: 0.35,
     height: 1.75,
     scale: [0.92, 1.08],
@@ -111,7 +127,9 @@ export const spectateur: AssetDef = {
     sink: 0.02,
     lods: [30, 90],
     drawDistance: 300,
+    thin: 0.5,
     shadows: true,
   },
-  build: (variant, lod) => ({ geometry: person(variant, lod), material: materials('tissu') }),
+  // « foule » : le tissu, animé (attente, réaction au passage des voitures ; kit/materials.ts).
+  build: (variant, lod) => ({ geometry: person(variant, lod), material: materials('foule') }),
 };

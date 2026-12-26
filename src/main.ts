@@ -85,6 +85,8 @@ scene.dynamic.add(view.group).add(track.tufts.group);
 scene.probe.set(circuit.samples[0].x, circuit.samples[0].y + 2.2, circuit.samples[0].z);
 // Le décor proche de la grille figure dans les reflets.
 track.environment.prime(scene.probe);
+// Air du cadre d'ambiance (forêt, montagne, neige, campagne, collines) : brume, voile, nuages.
+scene.air = track.setting.air;
 scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
 controls.carLockDeg = CAR.steering.lockDeg;
@@ -692,6 +694,8 @@ function drawScene(dt: number): void {
   track.tufts.update(nearSample);
   track.environment.setQuality(scene.decor);
   track.environment.update(scene.camera);
+  // Vent, public qui suit les voitures, lumière sous les arbres, rayons de soleil.
+  track.live.update(dt, scene.camera, scene, [car]);
   if (state === 'drive' && nearSample >= 0)
     ambient.update(dt, scene.camera, track.biomes[nearSample], effects.particles, scene.effects.particles * scene.decor.density, (x, z) => circuit.ground.sample(x, z).y);
   effects.update(scene);

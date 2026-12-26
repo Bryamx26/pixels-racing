@@ -87,6 +87,7 @@ export const herbe: AssetDef = {
     sink: 0.02,
     lods: [18, 45],
     drawDistance: 110,
+    thin: 0.85,
     shadows: false,
   },
   build: (variant, lod) => ({ geometry: grass(variant, lod), material: materials('herbe') }),

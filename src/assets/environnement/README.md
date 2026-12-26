@@ -8,16 +8,19 @@ selon la piste. Planche générale : [`planche.jpg`](planche.jpg).
 environnement/
   catalogue.ts      registre des assets (ASSETS, info(id))
   types.ts          AssetInfo, AssetDef, BuiltModel
+  ambiances.ts      cadres d'ambiance (forêt, montagne, neige, campagne, collines) : paysage, essences, air
   biomes.ts         règles de placement par milieu (forêt, terre, neige, asphalte, circuit)
   placement.ts      placement procédural (pur, testable sans navigateur : tests/environnement.ts)
   scatter.ts        dessin instancié, cases, niveaux de détail, construction progressive
+  live.ts           ce qui bouge à chaque image : vent, public, lumière sous les arbres, rayons
   loader.ts         modèles : procéduraux (asset.ts) ou GLB (modele.glb)
   kit/              géométrie, textures procédurales, matériaux PBR partagés
   vegetation/       arbre, sapin, buisson, herbe
   terrain/          rocher, pierre, terre, neige
   infrastructure/   barriere, panneau, poteau, cloture, lampadaire
-  rallye/           spectateur, botte_de_paille, pneu, signalisation, drapeau, caisse
-  ambiance/         brouillard, particules (+ ambient.ts), debris
+  rallye/           spectateur (et commissaires), botte_de_paille, pneu, signalisation, drapeau,
+                    caisse, rubalise, controle (panneaux de contrôle horaire, arrivée, stop, zone public)
+  ambiance/         brouillard, particules (+ ambient.ts), debris, rayons.ts (rayons de soleil)
 ```
 
 Chaque dossier d'asset contient :
@@ -69,6 +72,38 @@ d'où leur absence du dépôt) : un bon point de départ pour les retoucher dans
    `placement.ts`.
 4. `npm run assets:planches -- nom` pour sa planche, `npm test` pour vérifier le placement.
 
+## Cadres d'ambiance
+
+Chaque épreuve a un cadre (`ambiances.ts`, table `EVENTS`) ; un monde de l'éditeur reçoit celui
+que désignent sa matière et son relief (`settingFor`).
+
+| Cadre | Épreuve | Paysage |
+|---|---|---|
+| Rallye en forêt | Crêtes | grands bois mêlés (chênes, frênes, bouleaux, épicéas, pins), sous-bois, brume, rayons |
+| Circuit de montagne | Lacets | résineux et pins, chaîne lointaine haute, roche et neige au sommet, air sec |
+| Route enneigée en forêt | Col Blanc | sapins enneigés serrés, sommets blancs, brume froide |
+| Rallye dans la campagne | Causse | prés, haies de bocage, peupliers, chênes isolés, bosquets |
+| Collines et vallons | Trois Vallées, Val d'Orage | bois et prés en alternance, collines douces |
+
+Un cadre règle : le nombre d'arbres et la part du sol boisé (`forest`), les essences et leurs
+poids (`species`), les arbres remarquables à l'extérieur des virages (`specimens`), les haies
+(`hedges`), la brume (`mist`), les rayons de soleil (`shafts`), l'ombre sous les arbres
+(`canopy`), les reliefs lointains (`hills`) et l'air (`air` : brume lointaine, voile, nuages).
+Ajouter un cadre = une entrée dans `SETTINGS`, rien d'autre.
+
+## Vie du décor (live.ts)
+
+- **Vent** : troncs qui ploient (au carré de la hauteur), feuilles qui frémissent, herbe qui
+  ondule, drapeaux et rubalise qui flottent (part mobile dans `aCover.w`). Shader de sommets,
+  uniformes partagés `WIND` (kit/materials.ts).
+- **Public** (`foule`) : piétine, suit des yeux la voiture la plus proche (moins de 140 m), lève
+  les bras et saute quand une voiture rapide passe à moins de 70 m. Quatre voitures au plus
+  (`CROWD.uCars`) : `track.live.update(dt, camera, scene, [joueur, ...adversaires])`.
+- **Lumière sous les arbres** : couvert calculé par cases de 16 m ; sous un bois fermé, moins de
+  lumière du ciel et un peu moins de soleil, l'œil compense un peu (`GameScene.setCanopy`).
+- **Rayons de soleil** : un seul lot instancié, mélange additif ; visibles à contre-jour, soleil
+  bas ou moyen, éteints la nuit.
+
 ## Placement
 
 `placeEnvironment(circuit)` rend une liste de poses (asset, variante, position, orientation,
@@ -82,8 +117,19 @@ normale du sol, échelle, teinte), toujours la même pour une piste donnée. Dan
    directionnel au départ.
 4. Objets en ligne par milieu (barrières, clôtures, lampadaires).
 5. Semis par milieu, de chaque côté, par pas de 2 m (buissons, herbes, rochers, pierres, tas…).
-6. Forêt de fond (le milieu neige donne des sapins enneigés).
-7. Bancs de brume dans les creux et en montagne.
+6. Forêt : bois et clairières (`forestMask`), 60 % des arbres dans les 140 m autour de la route,
+   troncs espacés selon l'essence, lisières plus basses (jeunes arbres, bouleaux, buissons),
+   sous-bois au pied des arbres proches ; quelques arbres épars dans les prés ; arbres
+   remarquables à l'extérieur des virages ; haies de bocage. Milieu neige : résineux seulement.
+7. Bancs de brume dans les creux, sur les cols enneigés et en nappes basses dans les bois.
+
+Avant tout cela, sur une spéciale : décor de départ (drapeaux plume, rubalise, panneaux de
+contrôle horaire, d'arrivée et de stop ; le portique est dans trackView.ts), rubalise devant
+chaque zone de public avec un commissaire à chaque bout, rubalise « zone interdite » à
+l'extérieur des virages serrés et après les sauts, postes de commissaires tous les 800 m environ.
+
+**Dégagement de visibilité** : à l'intérieur des virages, rien de haut (arbre, buisson) dans la
+flèche de la corde de 55 m (`sightClearance`, jusqu'à 16 m) : on voit la sortie.
 
 Chaque pose est refusée si elle tombe sur la plateforme d'une portion de piste (épingles et
 croisements compris), trop près du bord pour sa taille (houppier), sur une pente trop forte, ou
@@ -101,7 +147,10 @@ ouvert.
 - Niveau de détail **par instance** : chaque lot ne dessine que les instances dont la distance
   tombe dans sa plage (test dans le shader de sommets) ; niveaux proches par cases de 96 m, un
   seul lot pour toute la carte au dernier niveau. Environ 280 lots par image sur les spéciales.
-- Ombres portées seulement au niveau 0 ; transparence limitée à la brume.
+- Ombres portées par un seul niveau : le 0, sauf pour les arbres (le 1, six fois plus léger : la
+  passe d'ombre dessine tout le lot, sans tri par distance) ; transparence limitée à la brume.
+- Densité progressive (`info.thin`) : sur la fin du dernier niveau, une part des objets s'efface
+  peu à peu (herbes, pierres, débris, buissons, et un peu les arbres), sans coupure nette.
 - Construction progressive (2,5 ms par image au plus), les cases proches d'abord.
 - Densité et distances suivent le réglage de qualité (bas : 40 % des objets, distances × 0,6).
 - Particules d'ambiance (poussière, neige, pollen) émises dans la réserve de particules de la

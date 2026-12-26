@@ -1,5 +1,5 @@
 /**
- * Arbre feuillu (chêne, frêne, jeune arbre penché) : tronc évasé au pied, charpentières,
+ * Arbre feuillu (chêne, frêne, jeune arbre penché, bouleau, peuplier d'Italie) : tronc évasé au pied, charpentières,
  * branches secondaires, houppier en bouquets de feuilles. Mousse sur le côté nord du tronc.
  *
  * Niveaux de détail : 0 = tronc, branches et ~200 bouquets ; 1 = charpentières et bouquets plus
@@ -20,12 +20,19 @@ interface Shape {
   trunk: number;
   mains: number;
   hue: [number, number, number];
+  /** Taille des bouquets de feuilles (1 = chêne) et part de mousse au pied. */
+  leaf?: number;
+  moss?: number;
 }
 
 const SHAPES: Shape[] = [
   { height: 10, bole: 0.3, spread: 1.25, lean: 0.04, trunk: 0.42, mains: 7, hue: [0.78, 0.84, 0.7] },
   { height: 12.5, bole: 0.4, spread: 0.7, lean: 0.03, trunk: 0.34, mains: 8, hue: [0.86, 0.88, 0.74] },
   { height: 7.5, bole: 0.3, spread: 0.95, lean: 0.16, trunk: 0.22, mains: 6, hue: [0.92, 0.9, 0.72] },
+  // Bouleau : tronc blanc et fin, houppier léger et clair.
+  { height: 13, bole: 0.34, spread: 0.62, lean: 0.07, trunk: 0.19, mains: 9, hue: [1.0, 1.04, 0.66], leaf: 0.72, moss: 0.15 },
+  // Peuplier d'Italie : colonne étroite, branches dressées dès le bas du tronc.
+  { height: 19, bole: 0.1, spread: 0.24, lean: 0.01, trunk: 0.36, mains: 13, hue: [0.7, 0.8, 0.62], leaf: 0.85 },
 ];
 
 const MOSS: [number, number, number] = [0.16, 0.21, 0.07];
@@ -59,7 +66,7 @@ export function broadleafTree(variant: number, lod: number): THREE.BufferGeometr
         const ao = Math.min(1, 0.62 + p.y * 0.18);
         return [ao, ao, ao];
       }),
-      (p, n) => [...MOSS, Math.max(0, -n.z * 0.9 - 0.1) * Math.max(0, 1 - p.y / 3.5) * 1.2] as [number, number, number, number],
+      (p, n) => [...MOSS, Math.max(0, -n.z * 0.9 - 0.1) * Math.max(0, 1 - p.y / 3.5) * 1.2 * (S.moss ?? 1)] as [number, number, number, number],
     );
   if (lod < 2) parts.push([barkShade(tube(trunkPts, trunkR, radial, 1.4)), 0]);
   const trunkAt = (t: number) => {
@@ -115,7 +122,7 @@ export function broadleafTree(variant: number, lod: number): THREE.BufferGeometr
   }
 
   // Feuillage : cartes autour de chaque bouquet, normales tirées du centre du houppier.
-  const per = lod === 0 ? 3 : 2, sizeK = lod === 0 ? 1 : 1.6;
+  const per = lod === 0 ? 3 : 2, sizeK = (lod === 0 ? 1 : 1.6) * (S.leaf ?? 1);
   const leaves: THREE.BufferGeometry[] = [];
   let rad = 0;
   for (const p of tips) rad = Math.max(rad, p.distanceTo(crown));
@@ -156,18 +163,19 @@ export const arbre: AssetDef = {
     name: 'Arbre (feuillu)',
     category: 'vegetation',
     folder: 'vegetation/arbre',
-    variants: 3,
-    variantNames: ['chêne étalé', 'frêne élancé', 'jeune arbre penché'],
+    variants: 5,
+    variantNames: ['chêne étalé', 'frêne élancé', 'jeune arbre penché', 'bouleau', "peuplier d'Italie"],
     radius: 0.6,
     reach: 4.5,
     height: 11,
     scale: [0.75, 1.25],
     align: 'vertical',
     sink: 0.15,
-    lods: [55, 190],
-    drawDistance: 1400,
+    lods: [50, 165],
+    drawDistance: 1500,
+    thin: 0.3,
     shadows: true,
     collision: { radius: 0.4, height: 6 },
   },
-  build: (variant, lod) => ({ geometry: broadleafTree(variant, lod), material: materials('ecorce', 'feuillage') }),
+  build: (variant, lod) => ({ geometry: broadleafTree(variant, lod), material: materials(variant === 3 ? 'ecorce_bouleau' : 'ecorce', 'feuillage') }),
 };
