@@ -124,19 +124,11 @@
     <main id="home" class="screen" aria-label="Accueil" tabindex="-1" hidden>
       <header class="bar">
         <div class="brand"><svg aria-hidden="true"><use href="#logo" /></svg><h1>Pixels Racing</h1></div>
-        <div class="chips"><span id="chipDevice"></span><span id="chipFfb"></span><button data-go="settings" aria-label="Paramètres"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M2 6h8M15 6h3M2 14h3M10 14h8" /><circle cx="12.5" cy="6" r="2.5" /><circle cx="7.5" cy="14" r="2.5" /></svg></button></div>
+        <div class="chips"><span id="chipDevice"></span><span id="chipFfb"></span></div>
       </header>
       <nav id="homeNav" class="list" aria-label="Menu principal">
-        <button id="play" class="play" data-first><b>Jouer</b><span id="playTrack"></span><svg aria-hidden="true"><use href="#arrow" /></svg></button>
-        <button id="continue">Continuer<span id="continueInfo"></span></button>
-        <button data-go="garage">Garage</button>
-        <button id="rallyMode">Mode rallye<span id="rallyInfo"></span></button>
-        <button data-go="garage" data-focus="carSlot">Sélection du véhicule<span id="homeCar">Tempête</span></button>
-        <button data-go="circuits">Circuits et environnements<span id="homeLight"></span></button>
-        <button id="freeRide">Mode libre<span>Sans chrono</span></button>
-        <button data-go="editor">Éditeur de mondes<span id="homeWorlds"></span></button>
-        <button data-go="settings">Paramètres</button>
-        <button data-go="controls">Commandes et volant<span id="homeWheel"></span></button>
+        <button id="play" class="play" data-go="modes" data-first><b>Jouer</b><span>Choisir un mode</span><svg aria-hidden="true"><use href="#arrow" /></svg></button>
+        <button data-go="settings">Paramètres<span id="homeWheel"></span></button>
         <button id="exit" class="quiet">Quitter</button>
       </nav>
       <section id="homeBand" aria-label="Meilleur tour">
@@ -151,10 +143,27 @@
       </div>
     </main>
 
+    <!-- Modes de jeu ---------------------------------------------------------------------------------------->
+    <main id="modes" class="screen" aria-label="Modes de jeu" tabindex="-1" hidden>
+      <header class="bar">
+        <button class="brand" data-go="home" aria-label="Pixels Racing, retour à l'accueil"><svg aria-hidden="true"><use href="#logo" /></svg><span>Pixels Racing</span></button>
+        <div class="end"><button id="continue" class="lav" hidden>Continuer<span id="continueInfo"></span></button><button id="modesBack" class="soft">Accueil</button></div>
+      </header>
+      <h1>Jouer</h1>
+      <nav id="modeGrid" aria-label="Modes de jeu">
+        <button id="chrono" class="mode first" data-first><span class="cap">Contre-la-montre</span><b>Course</b><span class="sub">Bats ton meilleur tour, secteur par secteur.</span><span class="info" id="playTrack"></span></button>
+        <button id="rallyMode" class="mode"><span class="cap">Rafale R5</span><b>Rallye</b><span class="sub">Une spéciale, des notes du copilote.</span><span class="info" id="rallyInfo"></span></button>
+        <button id="freeRide" class="mode"><span class="cap">Sans chrono</span><b>Mode libre</b><span class="sub">Roule à ton rythme, sans compte à rebours.</span><span class="info" id="freeInfo"></span></button>
+        <button data-go="circuits" class="mode"><span class="cap">Choisir l’épreuve</span><b>Circuits</b><span class="sub">Circuit, rallye, spéciales, heure et météo.</span><span class="info" id="homeLight"></span></button>
+        <button data-go="editor" class="mode"><span class="cap">Éditeur</span><b>Mes mondes</b><span class="sub">Dessine ton tracé, puis roule dessus.</span><span class="info" id="homeWorlds"></span></button>
+        <button data-go="garage" class="mode"><span class="cap">Garage</span><b>Voiture</b><span class="sub">Choisis ta voiture et sa peinture.</span><span class="info" id="homeCar">Tempête</span></button>
+      </nav>
+    </main>
+
     <!-- Éditeur de mondes ----------------------------------------------------------------------------------->
     <main id="editor" class="screen" aria-label="Éditeur de mondes" tabindex="-1" hidden>
       <header id="edBar">
-        <button id="edBack" class="soft">Accueil</button>
+        <button id="edBack" class="soft">Retour</button>
         <input id="edName" type="text" maxlength="40" aria-label="Nom du monde" spellcheck="false" />
         <span id="edStats" class="sub"></span>
         <span id="edStatus" role="status"></span>
@@ -223,7 +232,7 @@
       <main id="circuits" class="page" aria-label="Circuits" tabindex="-1" hidden>
         <h1 id="circuitName"></h1>
         <dl id="circuitFacts"><div><dd id="cLength"></dd><dt>Longueur</dt></div><div><dd id="cClimb"></dd><dt>Dénivelé</dt></div><div><dd id="cBest"></dd><dt>Meilleur tour</dt></div></dl>
-        <div id="modes" class="seg"><div id="events" class="seg" role="group" aria-label="Épreuve"><button data-event="valdorage">Circuit</button><button data-event="cretes">Rallye</button><button data-event="vallees">Trois Vallées</button><button id="stagesBtn" aria-haspopup="true" aria-expanded="false">Spéciales</button><button id="worldsBtn" aria-haspopup="true" aria-expanded="false">Mes mondes</button></div><div class="seg" role="group" aria-label="Mode de jeu"><button data-mode="chrono">Contre-la-montre</button><button data-mode="free">Mode libre</button></div></div>
+        <div id="circuitModes" class="seg"><div id="events" class="seg" role="group" aria-label="Épreuve"><button data-event="valdorage">Circuit</button><button data-event="cretes">Rallye</button><button data-event="vallees">Trois Vallées</button><button id="stagesBtn" aria-haspopup="true" aria-expanded="false">Spéciales</button><button id="worldsBtn" aria-haspopup="true" aria-expanded="false">Mes mondes</button></div><div class="seg" role="group" aria-label="Mode de jeu"><button data-mode="chrono">Contre-la-montre</button><button data-mode="free">Mode libre</button></div></div>
         <div id="stagesPop" role="menu" aria-label="Spéciales par surface" hidden><div id="stagesList"></div></div>
         <div id="worldsPop" role="menu" aria-label="Mes mondes" hidden><div id="worldsList"></div><button id="worldsEditor" class="lav">Éditeur de mondes</button></div>
         <svg id="circuitMap" role="img" aria-label="Tracé du circuit"><path class="wide" /><path class="line" pathLength="100" /><path class="start" /><g></g></svg>

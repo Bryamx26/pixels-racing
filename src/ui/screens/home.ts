@@ -1,7 +1,6 @@
-/** Accueil : le menu, l'état des périphériques et le meilleur tour. */
+/** Accueil : trois boutons (Jouer, Garage, Paramètres), l'état des périphériques et le meilleur tour. */
 import { isWheelPad, pads } from '../../input/controls';
 import { WheelFfb } from '../../input/ffb';
-import { LIGHTS } from '../../render/lightShots';
 import { $, $$, num } from '../dom';
 import type { Game, Screen } from '../game';
 import { formatTime } from '../settings';
@@ -12,23 +11,6 @@ const cleanName = (id: string) => id.replace(/\(.*?\)/g, '').replace(/\s+/g, ' '
 export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
   $$('#homeNav > *').forEach((e, i) => e.style.setProperty('--n', String(i)));
   const { circuit, settings, lap } = game;
-  $('play').onclick = () => {
-    settings.free = false;
-    void game.start();
-  };
-  $('freeRide').onclick = () => {
-    settings.free = true;
-    void game.start();
-  };
-  $('continue').onclick = () => game.resume();
-  // Mode rallye : la spéciale en Rafale R5. Sur une autre épreuve, on y passe d'abord.
-  $('rallyMode').onclick = () => {
-    if (circuit.def.rally) {
-      settings.free = false;
-      void game.start();
-    } else game.change({ event: 'cretes', car: 'rafale' });
-  };
-
   const ask = (on: boolean) => {
     $('exitAsk').hidden = !on;
     // Derrière la question, plus rien n'est atteignable au clavier ou au lecteur d'écran.
@@ -75,13 +57,6 @@ export function homeScreen(game: Game, exit: () => Promise<boolean>): Screen {
       refresh();
       $('exitAsk').hidden = true;
       for (const e of $$('#home > :not(#exitAsk)')) e.inert = false;
-      $('playTrack').textContent = `${circuit.def.name}, ${game.def.name}`;
-      $('homeCar').textContent = game.def.name;
-      $('rallyInfo').textContent = circuit.def.rally ? `${circuit.def.name}, prête` : 'Spéciale des Crêtes, Rafale R5';
-      $('homeLight').textContent = LIGHTS.find((l) => l.id === settings.ambiance)!.name;
-      const go = $<HTMLButtonElement>('continue');
-      go.disabled = !game.paused();
-      $('continueInfo').textContent = !game.paused() ? 'Aucune session' : lap.free ? 'Mode libre' : lap.running ? `Tour ${lap.n}, ${formatTime(lap.t)}` : 'Tour de lancement';
       // Meilleur tour : vitesse en noir, relief en blanc. Sans record, le relief seul.
       const best = lap.bestLap;
       black.setAttribute('d', best ? curvePath(best.speed, SPEED_LO, SPEED_HI) : curvePath(relief, lo, hi));
