@@ -8,6 +8,7 @@ import type { CarView } from './carView';
 import type { Ambiance, GameScene } from './scene';
 
 export const LIGHTS: { id: Ambiance; name: string }[] = [
+  { id: 'morning', name: 'Matin' },
   { id: 'afternoon', name: 'Après-midi' },
   { id: 'sunset', name: 'Coucher de soleil' },
   { id: 'dusk', name: 'Tombée de la nuit' },

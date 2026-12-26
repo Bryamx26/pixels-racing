@@ -206,7 +206,7 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
       name: 'Image et son',
       rows: [
         choice({ ...pick(s, 'quality', 'Qualité graphique', [['Basse', 'low'], ['Moyenne', 'medium'], ['Haute', 'high'], ['Ultra', 'ultra']]), set: (v) => ((s.quality = v as typeof s.quality), scene.setQuality(s.quality)) }),
-        choice({ ...pick(s, 'ambiance', 'Lumière', [['Après-midi', 'afternoon'], ['Coucher', 'sunset'], ['Nuit', 'dusk']]), set: (v) => ((s.ambiance = v as typeof s.ambiance), game.light()) }),
+        choice({ ...pick(s, 'ambiance', 'Lumière', [['Matin', 'morning'], ['Après-midi', 'afternoon'], ['Coucher', 'sunset'], ['Nuit', 'dusk']]), set: (v) => ((s.ambiance = v as typeof s.ambiance), game.light()) }),
         range({ label: 'Champ de vision cockpit', min: 40, max: 90, step: 1, unit: '°', get: () => s.fov, set: (v) => (s.fov = v) }),
         range({ label: 'Résolution', min: 50, max: 100, step: 5, unit: '%', get: () => s.resolution, set: (v) => ((s.resolution = v), (scene.options.resolution = v / 100), scene.resize()) }),
         range({ label: 'Volume', min: 0, max: 100, step: 5, unit: '%', get: () => s.volume, set: (v) => (s.volume = v) }),

@@ -65,6 +65,9 @@ function ranged(material: THREE.Material | THREE.Material[], range: THREE.Vector
   return Array.isArray(material) ? material.map((m) => rangedMaterial(m, range)) : rangedMaterial(material, range);
 }
 
+/** Niveau de détail qui porte l'ombre d'un asset. */
+const shadowLod = (a: AssetInfo) => (a.category === 'vegetation' && a.lods.length > 1 ? 1 : 0);
+
 export class EnvironmentLayer {
   readonly group = new THREE.Group();
   private cells: Cell[] = [];
@@ -192,8 +195,10 @@ export class EnvironmentLayer {
 
   private finishMesh(im: THREE.InstancedMesh, a: AssetInfo, lod: number): void {
     im.computeBoundingSphere();
-    // Ombres : niveau 0 seulement (la zone d'ombre suit la voiture, ~60 m), sans doublon.
-    im.castShadow = a.shadows && lod === 0;
+    // Ombres : un seul niveau porte l'ombre (la zone d'ombre suit la voiture, ~60 m), sans doublon.
+    // La passe d'ombre ignore la plage de distance et dessine tout le lot : pour les arbres, très
+    // nombreux, c'est le niveau 1 (six fois moins de triangles) qui la porte.
+    im.castShadow = a.shadows && lod === shadowLod(a);
     im.receiveShadow = a.category !== 'ambiance' || a.id === 'debris';
     im.visible = false;
     im.name = `${a.id}:lod${lod}`;

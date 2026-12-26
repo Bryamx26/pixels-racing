@@ -410,7 +410,7 @@ function buildRelief(c: Circuit, st: Setting): THREE.Group {
       const n = noise2(x * 0.013, z * 0.013) * 0.5 + noise2(x * 0.05, z * 0.05) * 0.25;
       const woodK = THREE.MathUtils.clamp(0.55 + n * 1.2 + (far ? -0.15 : 0.1), 0, 1);
       let r = H.grass[0] + (H.wood[0] - H.grass[0]) * woodK, gg = H.grass[1] + (H.wood[1] - H.grass[1]) * woodK, b = H.grass[2] + (H.wood[2] - H.grass[2]) * woodK;
-      const rockK = THREE.MathUtils.clamp((y - H.rock) / 120 + n * 0.6, 0, 1) * 0.85 + THREE.MathUtils.clamp((0.8 - ny) * 3, 0, 1) * 0.6;
+      const rockK = THREE.MathUtils.clamp((y - H.rock) / 120 + n * 0.6, 0, 1) * 0.85 + THREE.MathUtils.clamp((0.62 - ny) * 3, 0, 1) * 0.5;
       const rk = Math.min(1, rockK);
       r += (0.1 - r) * rk;
       gg += (0.095 - gg) * rk;

@@ -13,11 +13,11 @@ const FACES: SignCell[] = [SIGN.control, SIGN.finish, SIGN.stop, SIGN.zone];
 
 export function board(variant: number, lod: number): THREE.BufferGeometry {
   const parts: [THREE.BufferGeometry, number][] = [];
-  const W = 0.9, y0 = 1.1 + W / 2;
+  const W = 0.9, y0 = 1.1;
   const [u0, v0, u1, v1] = signUv(FACES[variant % FACES.length]);
   const back = signUv(SIGN.signBack);
-  parts.push([remapUv(block(W, W, 0.03, 0, y0, 0), (p, n) => (n.z > 0.5 ? [lerp(u0, u1, p.x / W + 0.5), lerp(v0, v1, (p.y - y0) / W + 0.5)] : [lerp(back[0], back[2], 0.5), lerp(back[1], back[3], 0.5)])), 0]);
-  for (const s of [-1, 1]) parts.push([shade(tube([V(s * W * 0.36, -0.1, -0.03), V(s * W * 0.36, y0 + W * 0.4, -0.03)], [0.03, 0.03], lod === 0 ? 8 : 4, 1), () => 0.75), 1]);
+  parts.push([remapUv(block(W, W, 0.03, 0, y0, 0), (p, n) => (n.z > 0.5 ? [lerp(u0, u1, p.x / W + 0.5), lerp(v0, v1, (p.y - y0) / W)] : [lerp(back[0], back[2], 0.5), lerp(back[1], back[3], 0.5)])), 0]);
+  for (const s of [-1, 1]) parts.push([shade(tube([V(s * W * 0.36, -0.1, -0.03), V(s * W * 0.36, y0 + W * 0.9, -0.03)], [0.03, 0.03], lod === 0 ? 8 : 4, 1), () => 0.75), 1]);
   return assemble(parts);
 }
 

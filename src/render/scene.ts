@@ -7,6 +7,8 @@ import type { Vehicle } from '../physics/vehicle';
 import { VEHICLE_DATA } from '../vehicles/sportSedan/spec';
 import { PostPipeline } from './post';
 import { SkyBaker, type SkyLook } from './sky';
+import type { Setting } from '../assets/environnement/ambiances';
+import type { SceneHooks } from '../assets/environnement/live';
 
 export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'bumper' | 'far';
 export const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'hood', 'bumper', 'far'];
@@ -19,7 +21,7 @@ export const CAMERA_NAMES: Record<CameraMode, string> = {
 };
 
 export type Quality = 'low' | 'medium' | 'high' | 'ultra';
-export type Ambiance = 'afternoon' | 'sunset' | 'dusk';
+export type Ambiance = 'morning' | 'afternoon' | 'sunset' | 'dusk';
 
 interface QualityLevel {
   shadow: number;
@@ -54,6 +56,8 @@ interface AmbianceLevel extends SkyLook {
 }
 
 const AMBIANCES: Record<Ambiance, AmbianceLevel> = {
+  // Matin : soleil bas à l'est, lumière dorée et fraîche, brume qui traîne encore.
+  morning: { elevation: 11, azimuth: 108, turbidity: 3.4, rayleigh: 1.5, gain: 0.7, clouds: 0.4, cloudLit: [1.0, 0.84, 0.68], cloudShade: [0.36, 0.39, 0.47], sun: 3.8, sunColor: 0xffd6a8, env: 0.95, exposure: 0.92, fog: 0.00085 },
   afternoon: { elevation: 34, azimuth: 215, turbidity: 1.6, rayleigh: 0.9, gain: 0.72, clouds: 0.5, cloudLit: [0.92, 0.95, 1.0], cloudShade: [0.42, 0.47, 0.55], sun: 4.6, sunColor: 0xfff0dc, env: 0.9, exposure: 0.82, fog: 0.00042 },
   sunset: { elevation: 7, azimuth: 250, turbidity: 6, rayleigh: 2.2, gain: 0.75, clouds: 0.6, cloudLit: [1.0, 0.62, 0.36], cloudShade: [0.26, 0.24, 0.32], sun: 3.4, sunColor: 0xffb06a, env: 1, exposure: 0.95, fog: 0.0006 },
   dusk: { elevation: 0.6, azimuth: 262, turbidity: 5, rayleigh: 2.6, gain: 0.42, clouds: 0.62, cloudLit: [0.26, 0.17, 0.16], cloudShade: [0.05, 0.06, 0.1], sun: 0.25, sunColor: 0xff9a66, env: 1.3, exposure: 1.7, fog: 0.0008 },
@@ -70,7 +74,7 @@ export interface GraphicsOptions {
 /** Demi-largeur de la zone couverte par les ombres (m), et avance devant la voiture. */
 const SHADOW_HALF = 58, SHADOW_AHEAD = 34;
 
-export class GameScene {
+export class GameScene implements SceneHooks {
   /** Points de caméra de la voiture en jeu (repère du modèle) et position de la vue pare-chocs. */
   cams: { driver: { x: number; y: number; z: number }; hood: { x: number; y: number; z: number } } = VEHICLE_DATA.cameras;
   bumperX = 2.35;
@@ -97,6 +101,12 @@ export class GameScene {
   private height = 0;
   private camInit = false;
   options: GraphicsOptions;
+  /** Air du cadre d'ambiance (brume, voile, nuages), appliqué à chaque changement d'heure. */
+  air: Setting['air'] = { fog: 1, haze: 0, clouds: 1, reliefFog: 0.5 };
+  /** Lumière de l'heure choisie, avant l'ombre des arbres. */
+  private base = { sun: 1, env: 1, exposure: 1 };
+  readonly sunColor = new THREE.Color();
+  sunElevation = 30;
   /** Résolution adaptative : baisse l'échelle quand les images prennent trop de temps. */
   adaptive = true;
   private scale = 1;
@@ -179,7 +189,12 @@ export class GameScene {
   /** Change l'heure : ciel, soleil, brume, exposition et reflets sont recalculés ensemble. */
   setAmbiance(a: Ambiance): void {
     this.options.ambiance = a;
-    const l = AMBIANCES[a];
+    const air = this.air;
+    const l = { ...AMBIANCES[a] };
+    l.turbidity = Math.max(1, l.turbidity + air.haze);
+    l.clouds = Math.min(1, l.clouds * air.clouds);
+    l.fog *= air.fog;
+    this.sunElevation = l.elevation;
     const { cube, horizon } = this.sky.bake(l, LEVELS[this.options.quality].sky);
     this.skyCube?.dispose();
     this.skyCube = cube;
@@ -187,10 +202,30 @@ export class GameScene {
     this.fog.color.copy(horizon);
     this.fog.density = l.fog;
     this.sun.color.setHex(l.sunColor);
+    this.sunColor.setHex(l.sunColor);
     this.sun.intensity = l.sun;
     this.renderer.toneMappingExposure = l.exposure;
     this.scene.environmentIntensity = l.env;
+    this.base = { sun: l.sun, env: l.env, exposure: l.exposure };
     this.captureEnvironment();
+    this.setCanopy(this.canopy);
+  }
+
+  /** Direction vers le soleil (celle du ciel et des ombres). */
+  get sunDirection(): THREE.Vector3 {
+    return this.sky.sunDir;
+  }
+
+  private canopy = 0;
+  /**
+   * Sous les arbres : le houppier cache une partie du ciel (moins de lumière indirecte) et du
+   * soleil ; l'œil compense un peu (exposition). À découvert, k = 0.
+   */
+  setCanopy(k: number): void {
+    this.canopy = k;
+    this.sun.intensity = this.base.sun * (1 - 0.14 * k);
+    this.scene.environmentIntensity = this.base.env * (1 - 0.38 * k);
+    this.renderer.toneMappingExposure = this.base.exposure * (1 + 0.1 * k);
   }
 
   /**
