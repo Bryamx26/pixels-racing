@@ -79,17 +79,29 @@ export class EnvironmentLive {
     return s / n;
   }
 
-  /** Une image : `cars` = les voitures en course (le joueur d'abord), quatre au plus pour le public. */
-  update(dt: number, camera: THREE.Camera, scene: SceneHooks, cars: CarLike[]): void {
+  private near: CarLike[] = [];
+
+  /**
+   * Une image : `cars` = toutes les voitures en course (joueur et adversaires). Le public voit les
+   * quatre plus proches de la caméra (le joueur toujours, s'il est premier de la liste).
+   */
+  update(dt: number, camera: THREE.Camera, scene: SceneHooks, cars: readonly CarLike[]): void {
     this.time += dt;
     WIND.uTime.value = this.time;
+    camera.getWorldPosition(this.cam);
     const u = CROWD.uCars.value;
+    const near = this.near;
+    near.length = 0;
+    if (cars.length <= u.length) near.push(...cars);
+    else {
+      const p = this.cam, d = (c: CarLike) => (c.pos.x - p.x) ** 2 + (c.pos.z - p.z) ** 2;
+      near.push(cars[0], ...cars.slice(1).sort((a, b) => d(a) - d(b)).slice(0, u.length - 1));
+    }
     for (let i = 0; i < u.length; i++) {
-      const c = cars[i];
+      const c = near[i];
       if (c) u[i].set(c.pos.x, c.pos.y, c.pos.z, Math.hypot(c.vel.x, c.vel.z));
       else u[i].w = -1;
     }
-    camera.getWorldPosition(this.cam);
     const target = this.coverAt(this.cam.x, this.cam.z) * this.setting.canopy;
     // L'œil s'habitue en une seconde environ.
     this.canopy += (target - this.canopy) * (1 - Math.exp(-dt * 1.2));
