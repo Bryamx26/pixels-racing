@@ -107,6 +107,8 @@ const soundProbe = new SoundProbe(car);
     race?.step(dt);
   };
 }
+/** Voitures que le public regarde : le joueur, et les adversaires pendant une course. */
+let crowdCars: Vehicle[] = [car];
 const LISTENERS: Record<CameraMode, Listener> = { chase: 'exterior', far: 'far', cockpit: 'cockpit', hood: 'front', bumper: 'front' };
 const hud = new Hud(circuit, CAR.engine.redline, CAR.gearbox.gears.length);
 const forces = new ForcePanel();
@@ -280,6 +282,8 @@ function prepareRace(): void {
   const cfg = { ...settings.race, seed: (settings.race.seed + 1) % 1000 };
   settings.race.seed = cfg.seed;
   race = new Race(circuit, racingLine, car, cfg, () => new Vehicle(CAR, circuit.ground));
+  // Le public suit toutes les voitures en course (les quatre plus proches de la caméra).
+  crowdCars = race.entrants.map((e) => e.car);
   raceView = new RaceView(race, def.id, cfg.mode);
   if (cfg.mode === 'trial') {
     const run = loadGhost(bestKey);
@@ -305,6 +309,7 @@ function endRace(): void {
   raceView?.dispose();
   raceHud?.dispose();
   race = null;
+  crowdCars = [car];
   raceView = null;
   raceHud = null;
   ghost = null;
@@ -695,7 +700,7 @@ function drawScene(dt: number): void {
   track.environment.setQuality(scene.decor);
   track.environment.update(scene.camera);
   // Vent, public qui suit les voitures, lumière sous les arbres, rayons de soleil.
-  track.live.update(dt, scene.camera, scene, [car]);
+  track.live.update(dt, scene.camera, scene, crowdCars);
   if (state === 'drive' && nearSample >= 0)
     ambient.update(dt, scene.camera, track.biomes[nearSample], effects.particles, scene.effects.particles * scene.decor.density, (x, z) => circuit.ground.sample(x, z).y);
   effects.update(scene);
