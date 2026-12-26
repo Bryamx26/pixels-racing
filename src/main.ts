@@ -40,6 +40,12 @@ import { settingsScreen } from './ui/screens/settings';
 import { applyTheme } from './ui/themes';
 import { formatTime, loadBest, loadSettings, saveBest, saveSettings, type Settings } from './ui/settings';
 import { LapTimer } from './ui/telemetry';
+import { buildRacingLine, type RacingLine } from './race/racingLine';
+import { Race } from './race/race';
+import { RaceView } from './race/raceView';
+import { GhostRecorder, loadGhost, poseGhost, saveGhost, saveRef, type GhostRun } from './race/ghost';
+import { RaceHud } from './ui/raceHud';
+import { raceScreen, resultsScreen } from './ui/screens/race';
 
 const settings: Settings = loadSettings();
 applyTheme(settings.theme, settings.opacity);
@@ -95,6 +101,8 @@ const soundProbe = new SoundProbe(car);
   car.onStep = (dt) => {
     before?.(dt);
     soundProbe.step(dt);
+    // Course : les voitures IA avancent au même pas de 1 ms que celle du joueur.
+    race?.step(dt);
   };
 }
 const LISTENERS: Record<CameraMode, Listener> = { chase: 'exterior', far: 'far', cockpit: 'cockpit', hood: 'front', bumper: 'front' };
@@ -114,7 +122,7 @@ const coDriver = circuit.def.rally
     })
   : null;
 
-type State = 'menu' | 'drive' | 'pause';
+type State = 'menu' | 'drive' | 'pause' | 'cool';
 let state: State = 'menu';
 let headlights = settings.ambiance !== 'afternoon';
 let cameraIndex = 0;
@@ -251,7 +259,107 @@ function recall(): void {
   lap.restore(session.lap);
 }
 
+// --- Course contre l'IA (src/race) ---------------------------------------------------------------
+let race: Race | null = null;
+let raceView: RaceView | null = null;
+let raceHud: RaceHud | null = null;
+let racingLine: RacingLine | null = null;
+/** Fantôme du meilleur passage du joueur (contre-la-montre) : enregistrement et relecture. */
+const ghostRec = new GhostRecorder();
+let ghost: { run: GhostRun; puppet: Vehicle } | null = null;
+/** Temps avant l'écran des résultats, une fois la ligne franchie. */
+let finishWait = -1;
+const savedRefs = new Set<object>();
+
+/** Prépare une course : adversaires sur la grille, tableau de bord, fantôme. */
+function prepareRace(): void {
+  endRace();
+  racingLine ??= buildRacingLine(circuit, CAR, (car.hull.z1 - car.hull.z0) / 2);
+  const cfg = { ...settings.race, seed: (settings.race.seed + 1) % 1000 };
+  settings.race.seed = cfg.seed;
+  race = new Race(circuit, racingLine, car, cfg, () => new Vehicle(CAR, circuit.ground));
+  raceView = new RaceView(race, def.id, cfg.mode);
+  if (cfg.mode === 'trial') {
+    const run = loadGhost(bestKey);
+    if (run) {
+      const puppet = new Vehicle(CAR, circuit.ground);
+      raceView.add(puppet, def.id, settings.paints[def.id], null, true);
+      ghost = { run, puppet };
+    }
+  }
+  scene.scene.add(raceView.group);
+  raceHud = new RaceHud(race, circuit, (t, d) => hud.toast(t, d));
+  ghostRec.reset();
+  finishWait = -1;
+  savedRefs.clear();
+  lap.free = false;
+  lap.reset();
+  coDriver?.reset(0);
+  hud.clearAlert();
+  race.placeGrid();
+}
+function endRace(): void {
+  race?.dispose();
+  raceView?.dispose();
+  raceHud?.dispose();
+  race = null;
+  raceView = null;
+  raceHud = null;
+  ghost = null;
+}
+/** Après l'arrivée : temps de référence des pilotes, fantôme, puis les résultats. */
+function raceProgress(dt: number): void {
+  if (!race) return;
+  const trial = race.config.mode === 'trial';
+  for (const e of race.entrants)
+    if (e.finish !== null && !savedRefs.has(e)) {
+      savedRefs.add(e);
+      if (trial && e.level) saveRef(bestKey, e.level, e.finish);
+      if (trial && e.player) {
+        const old = loadGhost(bestKey);
+        if (!old || e.finish < old.t) saveGhost(bestKey, ghostRec.finish(e.finish));
+      }
+    }
+  if (race.player.finish === null) ghostRec.record(race.clock, car);
+  else if (finishWait < 0 && state === 'drive') finishWait = 3;
+  if (finishWait > 0 && (finishWait -= dt) <= 0) showResults();
+}
+function showResults(): void {
+  state = 'cool';
+  controls.active = false;
+  controls.flush();
+  ffb.stop();
+  coDriver?.silence();
+  $('paceNote').hidden = true;
+  hud.show(false);
+  nav.go('results');
+  syncTouch();
+}
+
 let askedFfb = false;
+/**
+ * Premier départ avec un volant : on propose tout de suite de connecter le retour de force.
+ * Faux si rien n'arrive au volant (le joueur est envoyé aux réglages).
+ */
+async function wheelReady(): Promise<boolean> {
+  if (!askedFfb && settings.wheel.enabled && WheelFfb.supported && !ffb.connected && pads().some(isWheelPad)) {
+    askedFfb = true;
+    const refused = await ffb.connect();
+    let trouble = refused;
+    if (ffb.connected && !settings.ffbChecked) {
+      const msg = await detect();
+      if (!settings.ffbChecked) trouble = msg;
+    }
+    // Rien n'arrive au volant : on le dit avant de rouler, au lieu de partir sans force.
+    if (trouble) {
+      nav.go('settings');
+      $('setTab1').click();
+      hud.toast(`${trouble} Pour jouer sans retour de force, clique encore sur Conduire.`, 12);
+      return false;
+    }
+  }
+  return true;
+}
 const game: Game = {
   settings, car, circuit, lap, scene, view, shots, controls, touch, ffb, hud, nav, apply,
   light() {
@@ -260,29 +368,28 @@ const game: Game = {
     stale = true;
   },
   async start() {
-    // Premier départ avec un volant : on propose tout de suite de connecter le retour de force.
-    if (!askedFfb && settings.wheel.enabled && WheelFfb.supported && !ffb.connected && pads().some(isWheelPad)) {
-      askedFfb = true;
-      const refused = await ffb.connect();
-      let trouble = refused;
-      if (ffb.connected && !settings.ffbChecked) {
-        const msg = await detect();
-        if (!settings.ffbChecked) trouble = msg;
-      }
-      // Rien n'arrive au volant : on le dit avant de rouler, au lieu de partir sans force.
-      if (trouble) {
-        nav.go('settings');
-        $('setTab1').click();
-        hud.toast(`${trouble} Pour jouer sans retour de force, clique encore sur Conduire.`, 12);
-        return;
-      }
-    }
+    if (!(await wheelReady())) return;
+    endRace();
     begin(() => {
       session = null;
       lap.free = settings.free;
       saveSettings(settings);
       toGrid();
     });
+  },
+  async startRace() {
+    if (!(await wheelReady())) return;
+    begin(() => {
+      session = null;
+      saveSettings(settings);
+      prepareRace();
+    });
+  },
+  endRace() {
+    endRace();
+  },
+  get race() {
+    return race;
   },
   resume() {
     if (session) begin(recall);
@@ -395,6 +502,8 @@ const commands = controlsScreen(game);
 const screens: Partial<Record<ScreenId, Screen>> = {
   home: homeScreen(game, exit),
   modes: modesScreen(game),
+  race: raceScreen(game, () => bestKey),
+  results: resultsScreen(game),
   garage: garageScreen(game, studio),
   circuits: circuitsScreen(game),
   settings: settingsScreen(game, () => {
@@ -408,7 +517,8 @@ const screens: Partial<Record<ScreenId, Screen>> = {
     () =>
       begin(() => {
         session = null;
-        toGrid();
+        if (race) prepareRace();
+        else toGrid();
       }),
     () => {
       state = 'menu';
@@ -417,11 +527,13 @@ const screens: Partial<Record<ScreenId, Screen>> = {
   ),
 };
 /** Écrans posés sur la voiture en vitrine. */
-const MENU: ScreenId[] = ['home', 'modes'];
+const MENU: ScreenId[] = ['home', 'modes', 'race'];
 /** La vue 3D figée derrière la pause doit être redessinée. */
 let stale = false;
 nav.onChange = (to, from) => {
   screens[from]?.hide?.();
+  // Retour aux menus : la course contre l'IA s'arrête (les adversaires quittent la piste).
+  if (race && (MENU.includes(to) || to === 'race')) endRace();
   if (MENU.includes(to)) {
     state = 'menu';
     // Entre l'accueil et les modes, la voiture reste où elle est : la vue ne saute pas.
@@ -497,6 +609,11 @@ function tick(): void {
   simTime = now;
   // Onglet ralenti ou blocage : on perd du temps de jeu plutôt que d'emballer la physique.
   dt = Math.min(dt, 0.1);
+  if (state === 'cool' && race) {
+    // Après l'arrivée, un pilote ramène la voiture au pas pendant que les autres finissent.
+    car.update(dt, race.control(dt, NO_INPUT));
+    return;
+  }
   if (state !== 'drive') {
     if (MENU.includes(nav.screen)) car.update(dt, PARKED);
     return;
@@ -514,7 +631,7 @@ function tick(): void {
   if (actions.hud) hud.toggleMin();
   if (actions.lights) headlights = !headlights;
   scene.look = actions.look;
-  car.update(dt, input);
+  car.update(dt, race ? race.control(dt, input) : input);
   timeLap(dt);
   if (car.impacts.length) {
     for (const i of car.impacts) impactPeak = Math.max(impactPeak, i.power);
@@ -559,6 +676,8 @@ function driveFrame(dt: number): void {
   forces.update(dt, car, ffb, controls.usingWheel, rate.hz);
   cost.hud += (performance.now() - t0 - cost.hud) * 0.02;
   $('tStart').hidden = e.running;
+  raceHud?.update(dt);
+  raceProgress(dt);
   view.update(dt, { headlights });
   scene.updateCamera(car, dt);
 }
@@ -576,6 +695,8 @@ function drawScene(dt: number): void {
   if (state === 'drive' && nearSample >= 0)
     ambient.update(dt, scene.camera, track.biomes[nearSample], effects.particles, scene.effects.particles * scene.decor.density, (x, z) => circuit.ground.sample(x, z).y);
   effects.update(scene);
+  if (ghost && race) poseGhost(ghost.run, Math.max(0, race.clock), ghost.puppet);
+  raceView?.update(dt, scene.camera, headlights);
   scene.render(dt);
 }
 
@@ -587,6 +708,17 @@ function frame(now: number): void {
   hud.tick(dt);
   if (state === 'drive') {
     driveFrame(dt);
+    drawScene(dt);
+    return;
+  }
+  if (state === 'cool') {
+    // Résultats : la course continue derrière, vue de la caméra de poursuite.
+    nav.poll(now);
+    screens[nav.screen]?.frame?.(dt);
+    sound.update(soundProbe.read(dt, 0, LISTENERS[scene.mode]));
+    raceProgress(dt);
+    view.update(dt, { headlights });
+    scene.updateCamera(car, dt);
     drawScene(dt);
     return;
   }
@@ -617,4 +749,4 @@ setInterval(tick, 4);
 requestAnimationFrame(frame);
 
 // Accès de débogage depuis la console du navigateur (et pour les captures automatiques).
-(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, ambient, touch, hud, nav, game, studio, shots, pause, place, sound };
+(window as unknown as { pixelsRacing: object }).pixelsRacing = { car, circuit, lap, scene, settings, ffb, controls, view, rate, cost, track, effects, ambient, touch, hud, nav, game, studio, shots, pause, place, sound, race: () => race, showResults };

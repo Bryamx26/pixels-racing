@@ -6,9 +6,9 @@
 import { isWheelPad, pads } from '../input/controls';
 import { $, $$ } from './dom';
 
-export type ScreenId = 'home' | 'modes' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive' | 'editor';
+export type ScreenId = 'home' | 'modes' | 'race' | 'results' | 'garage' | 'circuits' | 'settings' | 'controls' | 'pause' | 'drive' | 'editor';
 const INNER: ScreenId[] = ['garage', 'circuits', 'settings', 'controls'];
-const TITLES: Partial<Record<ScreenId, string>> = { modes: 'Jouer', garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause', editor: 'Éditeur de mondes' };
+const TITLES: Partial<Record<ScreenId, string>> = { modes: 'Jouer', race: 'Contre l’IA', results: 'Résultats', garage: 'Garage', circuits: 'Circuits', settings: 'Paramètres', controls: 'Commandes', pause: 'Pause', editor: 'Éditeur de mondes' };
 const VIEWPORT = 'width=device-width, initial-scale=1, viewport-fit=cover';
 
 /** Croix d'un volant : Chrome la donne sur l'axe 9, de −1 (haut) à 1 par huitièmes de tour. */
@@ -51,6 +51,8 @@ export class Nav {
     document.body.dataset.screen = document.documentElement.dataset.screen = to;
     $('home').hidden = to !== 'home';
     $('modes').hidden = to !== 'modes';
+    $('race').hidden = to !== 'race';
+    $('results').hidden = to !== 'results';
     $('pause').hidden = to !== 'pause';
     $('editor').hidden = to !== 'editor';
     const inner = INNER.includes(to);

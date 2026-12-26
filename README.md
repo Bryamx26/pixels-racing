@@ -178,6 +178,19 @@ On peut aussi choisir l'épreuve dans Circuits (Circuit ou Rallye) et la voiture
 ![Rafale R5 au garage](docs/rallye-garage.jpg)
 ![Spéciale des Crêtes](docs/rallye-speciale.jpg)
 
+## Course contre l'IA (`src/race`)
+
+Page **Jouer → Contre l’IA** : jusqu'à 7 pilotes IA, ou contre-la-montre avec fantômes.
+
+- `racingLine.ts` : trajectoire de course (lissage latéral multi-échelle dans la largeur de route) et profil de vitesse (cercle d'adhérence, bosses, compressions, freinage en remontant).
+- `aiDriver.ts` : le pilote. Il conduit une vraie `Vehicle` (mêmes voitures, même physique à 1000 Hz) avec volant, gaz, frein et frein à main limités en vitesse comme des mains et des pieds. Freine avant les virages, réaccélère à la sortie, apprend l'adhérence locale, contre-braque, suit, double par l'intérieur, défend (un seul changement de ligne par virage), fait des erreurs selon son niveau.
+- `drivers.ts` : niveaux Débutant, Intermédiaire, Expert, Élite (ou Mixte), styles agressif, prudent, propre ; huit pilotes fictifs.
+- `race.ts` : grille, feux (5 s), tours, intermédiaires, classement, remise en piste, résultats. En contre-la-montre, les IA roulent seules (fantômes translucides) et les meilleurs temps par niveau servent de référence.
+- `ghost.ts` : fantôme du joueur (localStorage), `raceView.ts` : voitures IA en rendu léger (LOD plus proche, sans vraies lumières, ombres à moins de 45 m, hors champ non dessinées).
+- Contacts : `Vehicle.others` ; chaque nœud de caisse est testé contre la boîte des voitures voisines (< 7 m), la poussée et les bosses sont partagées.
+- Tests : `tests/race.ts` (trajectoires des 6 circuits, contact, niveaux, course à 6, spéciale avec fantômes).
+- Debug : `pixelsRacing.race()` dans la console, `race.autoPlayer = true` fait conduire le joueur par l'IA.
+
 ## Volant Logitech G29
 
 1. **Commandes et volant → Calibrer** (une fois) : volant, pédales, levier, palettes.

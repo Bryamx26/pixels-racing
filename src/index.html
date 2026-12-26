@@ -151,13 +151,35 @@
       </header>
       <h1>Jouer</h1>
       <nav id="modeGrid" aria-label="Modes de jeu">
-        <button id="chrono" class="mode first" data-first><span class="cap">Contre-la-montre</span><b>Course</b><span class="sub">Bats ton meilleur tour, secteur par secteur.</span><span class="info" id="playTrack"></span></button>
+        <button id="chrono" class="mode first" data-first><span class="cap">Contre-la-montre, seul en piste</span><b>Chrono</b><span class="sub">Bats ton meilleur tour, secteur par secteur.</span><span class="info" id="playTrack"></span></button>
+        <button id="aiRace" class="mode"><span class="cap">Course à plusieurs, pilotes IA</span><b>Contre l’IA</b><span class="sub">Grille de départ, jusqu’à 7 adversaires, classement en direct.</span><span class="info" id="aiRaceInfo"></span></button>
         <button id="rallyMode" class="mode"><span class="cap">Rafale R5</span><b>Rallye</b><span class="sub">Une spéciale, des notes du copilote.</span><span class="info" id="rallyInfo"></span></button>
         <button id="freeRide" class="mode"><span class="cap">Sans chrono</span><b>Mode libre</b><span class="sub">Roule à ton rythme, sans compte à rebours.</span><span class="info" id="freeInfo"></span></button>
         <button data-go="circuits" class="mode"><span class="cap">Choisir l’épreuve</span><b>Circuits</b><span class="sub">Circuit, rallye, spéciales, heure et météo.</span><span class="info" id="homeLight"></span></button>
         <button data-go="editor" class="mode"><span class="cap">Éditeur</span><b>Mes mondes</b><span class="sub">Dessine ton tracé, puis roule dessus.</span><span class="info" id="homeWorlds"></span></button>
         <button data-go="garage" class="mode"><span class="cap">Garage</span><b>Voiture</b><span class="sub">Choisis ta voiture et sa peinture.</span><span class="info" id="homeCar">Tempête</span></button>
       </nav>
+    </main>
+
+    <!-- Course contre l'IA : réglages, puis résultats ------------------------------------------------------>
+    <main id="race" class="screen" aria-label="Course contre l’IA" tabindex="-1" hidden>
+      <header class="bar">
+        <button class="brand" data-go="modes" aria-label="Pixels Racing, retour aux modes de jeu"><svg aria-hidden="true"><use href="#logo" /></svg><span>Pixels Racing</span></button>
+        <div class="end"><button id="raceEvent" class="soft">Changer d’épreuve</button><button id="raceBack" class="soft">Retour</button></div>
+      </header>
+      <div id="raceHead"><h1>Contre l’IA</h1><p id="raceWhere"></p></div>
+      <section id="raceOpts" aria-label="Réglages de la course"></section>
+      <section id="raceField" aria-label="Plateau">
+        <div class="split"><span class="cap">Plateau</span><span class="cap" id="raceCount"></span></div>
+        <ol id="raceList"></ol>
+        <p id="raceRef"></p>
+      </section>
+      <button id="raceGo" class="solid"><span id="raceRecap"></span><b>Départ<svg aria-hidden="true"><use href="#arrow" /></svg></b></button>
+    </main>
+    <main id="results" class="screen" aria-label="Résultats" tabindex="-1" hidden>
+      <div id="resHead"><span class="cap" id="resCap"></span><h1 id="resTitle"></h1><p id="resSub"></p></div>
+      <section id="resBox" aria-label="Classement final"><table id="resTable"><thead><tr><th>Pos.</th><th>Pilote</th><th>Niveau</th><th>Temps</th><th>Écart</th><th id="resBestHead">Meilleur tour</th></tr></thead><tbody></tbody></table></section>
+      <div id="resEnd"><button id="resAgain" class="lav" data-first>Recommencer</button><button id="resSetup" class="soft">Réglages</button><button id="resMenu" class="soft">Modes de jeu</button></div>
     </main>
 
     <!-- Éditeur de mondes ----------------------------------------------------------------------------------->

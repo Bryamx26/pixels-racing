@@ -25,12 +25,22 @@ export class CarView {
   readonly sedan: SportSedan;
   readonly group: THREE.Group;
   private deform: Deformable[] = [];
+  /** Géométries copiées par cette voiture (les autres sont partagées entre voitures). */
+  private readonly owned = new Set<THREE.BufferGeometry>();
   private steeringWheel: THREE.Object3D | null = null;
   /** La déformation du maillage est recalculée au plus ~15 fois par seconde. */
   private deformWait = 0;
 
-  constructor(private car: Vehicle, model: CarId = 'tempete') {
-    this.sedan = model === 'rafale' ? createRallyHatch({ realLights: true }) : createSportSedan({ quality: 'high', lodDistances: [40, 120], realLights: true });
+  /** La voiture projette son ombre. */
+  castsShadow = true;
+
+  /**
+   * `light` : voiture d'un adversaire (src/race) : détail réduit plus tôt avec la distance et
+   * phares sans vraie lumière (ce sont eux qui coûtent le plus cher à l'image).
+   */
+  constructor(private car: Vehicle, model: CarId = 'tempete', o: { light?: boolean } = {}) {
+    const lights = !o.light;
+    this.sedan = model === 'rafale' ? createRallyHatch({ realLights: lights }) : createSportSedan({ quality: 'high', lodDistances: o.light ? [18, 55] : [40, 120], realLights: lights });
     this.group = this.sedan.group;
     this.group.traverse((o) => {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
@@ -50,6 +60,7 @@ export class CarView {
       if (!mesh.isMesh || (mesh as unknown as THREE.InstancedMesh).isInstancedMesh) return;
       const geo = mesh.geometry.clone();
       mesh.geometry = geo;
+      this.owned.add(geo);
       const attr = geo.attributes.position as THREE.BufferAttribute;
       const toModel = new THREE.Matrix4().multiplyMatrices(inv, mesh.matrixWorld);
       const rot = new THREE.Matrix3().setFromMatrix4(toModel);
@@ -106,6 +117,22 @@ export class CarView {
       }
       df.attr.needsUpdate = true;
     }
+  }
+
+  setShadows(on: boolean): void {
+    this.castsShadow = on;
+    this.group.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) o.castShadow = on;
+    });
+  }
+
+  /** Libère les géométries copiées pour la déformation et les matériaux propres à la voiture. */
+  dispose(): void {
+    this.group.traverse((o) => {
+      const mesh = o as THREE.Mesh;
+      if (mesh.isMesh && this.owned.has(mesh.geometry)) mesh.geometry.dispose();
+    });
+    this.sedan.dispose();
   }
 
   update(dt: number, opts: { headlights: boolean }): void {

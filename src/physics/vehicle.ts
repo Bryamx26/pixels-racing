@@ -203,6 +203,17 @@ export class Vehicle {
   private handTorque = 0;
   private torqueSum = 0;
   time = 0;
+  /**
+   * Autres voitures que celle-ci peut toucher (course contre des adversaires). Chaque nœud de
+   * la carrosserie est testé contre la boîte des autres caisses ; la réaction est rendue à
+   * l'autre voiture par `receive`, au pas suivant : la quantité de mouvement est conservée.
+   */
+  others: Vehicle[] = [];
+  /** Boîte de la caisse dans le repère du modèle (bornes des nœuds de la carrosserie). */
+  readonly hull: { x0: number; x1: number; y0: number; y1: number; z0: number; z1: number };
+  /** Forces reçues d'autres voitures, appliquées au pas suivant (monde, autour de `pos`). */
+  private readonly pendingF = new V3();
+  private readonly pendingT = new V3();
 
   private readonly invI: [number, number, number];
   private readonly I: [number, number, number];
@@ -219,6 +230,8 @@ export class Vehicle {
     this.tyreRear = new Tyre(spec.tyreRear);
     this.engine = new Engine(spec.engine);
     this.nodes = (spec.crash ?? sedanCrashNodes)();
+    const nx = this.nodes.map((n) => n.x0), ny = this.nodes.map((n) => n.y0), nz = this.nodes.map((n) => n.z0);
+    this.hull = { x0: Math.min(...nx), x1: Math.max(...nx), y0: Math.min(...ny), y1: Math.max(...ny), z0: Math.min(...nz), z1: Math.max(...nz) };
     this.I = spec.inertia;
     this.invI = [1 / spec.inertia[0], 1 / spec.inertia[1], 1 / spec.inertia[2]];
     this.com = new V3(spec.centerOfMass.x, spec.centerOfMass.y, spec.centerOfMass.z);
@@ -488,6 +501,12 @@ export class Vehicle {
     const up = this.rot.rotate(this.up_.set(0, 1, 0), this.up_);
     this.force.set(0, 0, 0);
     this.torque.set(0, 0, 0);
+    if (this.others.length) {
+      this.force.addScaled(this.pendingF, 1);
+      this.torque.addScaled(this.pendingT, 1);
+      this.pendingF.set(0, 0, 0);
+      this.pendingT.set(0, 0, 0);
+    }
     const speedX = this.vel.dot(fwd);
 
     if (input.starter) this.engine.start();
@@ -962,7 +981,8 @@ export class Vehicle {
     this.hitTorque[0] = this.hitTorque[1] = 0;
     const g0 = this.ground;
     // Rejet rapide : voiture d'aplomb, loin des murs et sans suspension écrasée → rien ne touche.
-    if (this.up_.y > 0.96 && !g0.wallHit(this.pos.x, this.pos.y, this.pos.z, 3.4)) {
+    const near = this.nearCars();
+    if (this.up_.y > 0.96 && !near && !g0.wallHit(this.pos.x, this.pos.y, this.pos.z, 3.4)) {
       let low = false;
       for (const w of this.wheels) if (!w.contact || w.compression > this.spec.suspension.travel * 0.55) low = true;
       if (!low) return;
@@ -984,13 +1004,28 @@ export class Vehicle {
         depth = wh.depth;
         n = new V3(wh.nx, 0, wh.nz);
       }
+      // Autres voitures : le nœud entré dans la boîte d'une caisse en est repoussé.
+      let hit: Vehicle | null = null;
+      if (near)
+        for (const o of this.others) {
+          const ch = o.hullHit(p);
+          if (ch && ch.depth > depth) {
+            depth = ch.depth;
+            n = ch.n;
+            hit = o;
+          }
+        }
       if (!n) continue;
       const rel = p.sub(this.pos);
       const v = this.velAt(rel, new V3());
+      if (hit) v.subOf(v, hit.velAt(p.sub(hit.pos), new V3()));
       const vn = v.dot(n);
       // Contact peu élastique : en se décollant, la tôle rend peu d'énergie (restitution ~0,15).
-      let fn = K * depth * (vn > 0 ? 0.12 : 1) - C * Math.min(vn, 0) * Math.min(1, depth * 40);
+      // Entre deux voitures, le contact est plus souple : deux tôles qui plient, pas un mur.
+      const k = hit ? K * 0.3 : K;
+      let fn = k * depth * (vn > 0 ? 0.12 : 1) - C * Math.min(vn, 0) * Math.min(1, depth * 40);
       if (fn <= 0) continue;
+      const hard = fn;
       // La tôle plie quand la force dépasse sa limite élastique.
       if (fn > nd.yield) {
         const ln = this.rot.unrotate(n);
@@ -1007,10 +1042,77 @@ export class Vehicle {
       const ft = vtl > 1e-3 ? vt.scale((-MU * fn * Math.min(1, vtl / 0.5)) / vtl) : new V3();
       const push = n.scale(fn).add(ft);
       this.addForce(push, p);
+      // La même force, opposée, à l'autre voiture ; sa tôle plie aussi si le choc dépasse sa limite.
+      if (hit) hit.receive(push, p, n, hard, Math.abs(vn));
       this.hitWheel(push, lx, ly, lz);
       this.scrape += fn * Math.min(1, vtl / 3);
     }
     if (this.deformDirty) this.updateMechanicalDamage();
+  }
+
+  /** Une autre voiture est assez près pour que les caisses se touchent. */
+  private nearCars(): boolean {
+    for (const o of this.others) {
+      const dx = o.pos.x - this.pos.x, dz = o.pos.z - this.pos.z, dy = o.pos.y - this.pos.y;
+      if (dx * dx + dz * dz < 49 && Math.abs(dy) < 3) return true;
+    }
+    return false;
+  }
+
+  /**
+   * Point du monde entré dans la boîte de la caisse : profondeur et normale sortante (monde),
+   * par la face la plus proche ; null s'il est dehors.
+   */
+  hullHit(p: V3): { depth: number; n: V3 } | null {
+    const q = this.rot.unrotate(p.sub(this.pos));
+    const h = this.hull, x = q.x + this.com.x, y = q.y + this.com.y, z = q.z + this.com.z;
+    if (x < h.x0 || x > h.x1 || y < h.y0 - 0.05 || y > h.y1 + 0.05 || z < h.z0 || z > h.z1) return null;
+    const faces: [number, number, number, number][] = [
+      [h.x1 - x, 1, 0, 0],
+      [x - h.x0, -1, 0, 0],
+      [h.z1 - z, 0, 0, 1],
+      [z - h.z0, 0, 0, -1],
+    ];
+    let best = faces[0];
+    for (const f of faces) if (f[0] < best[0]) best = f;
+    const n = this.rot.rotate(new V3(best[1], best[2], best[3]));
+    n.y = 0;
+    const l = n.length() || 1;
+    return { depth: best[0], n: n.scale(1 / l) };
+  }
+
+  /**
+   * Force reçue d'une autre voiture au point `at` (monde) : appliquée au pas suivant. `n` est
+   * la normale qui repousse l'autre voiture (elle pousse donc celle-ci vers −n) ; au-delà de la
+   * limite élastique du nœud le plus proche, la tôle plie.
+   */
+  receive(push: V3, at: V3, n: V3, force: number, speed: number): void {
+    const rx = at.x - this.pos.x, ry = at.y - this.pos.y, rz = at.z - this.pos.z;
+    const fx = -push.x, fy = -push.y, fz = -push.z;
+    this.pendingF.x += fx;
+    this.pendingF.y += fy;
+    this.pendingF.z += fz;
+    this.pendingT.x += ry * fz - rz * fy;
+    this.pendingT.y += rz * fx - rx * fz;
+    this.pendingT.z += rx * fy - ry * fx;
+    // Nœud le plus proche du contact.
+    const q = this.rot.unrotate(at.sub(this.pos));
+    const lx = q.x + this.com.x, ly = q.y + this.com.y, lz = q.z + this.com.z;
+    let bi = -1, bd = 0.36;
+    for (let i = 0; i < this.nodes.length; i++) {
+      const nd = this.nodes[i];
+      const d = (nd.x0 + nd.dx - lx) ** 2 + (nd.y0 + nd.dy - ly) ** 2 + (nd.z0 + nd.dz - lz) ** 2;
+      if (d < bd) (bd = d), (bi = i);
+    }
+    if (bi < 0 || force <= this.nodes[bi].yield) return;
+    // Vers l'intérieur de cette caisse : l'autre voiture pousse selon −n.
+    const ln = this.rot.unrotate(n.scale(-1));
+    const bent = bend(this.nodes, bi, ln.x, ln.y, ln.z, (force - this.nodes[bi].yield) / 1.6e6);
+    if (bent > 0) {
+      this.deformDirty = true;
+      this.updateMechanicalDamage();
+      if (bent > 0.002) this.impacts.push({ power: clamp(speed / 12, 0, 1), x: lx, y: ly, z: lz });
+    }
   }
 
   private updateMechanicalDamage(): void {
