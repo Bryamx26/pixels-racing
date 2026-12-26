@@ -117,8 +117,6 @@ const soundProbe = new SoundProbe(car);
     race?.step(dt);
   };
 }
-/** Voitures que le public regarde : le joueur, et les adversaires pendant une course. */
-let crowdCars: Vehicle[] = [car];
 const LISTENERS: Record<CameraMode, Listener> = { chase: 'exterior', far: 'far', cockpit: 'cockpit', hood: 'front', bumper: 'front' };
 const hud = new Hud(circuit, CAR.engine.redline, CAR.gearbox.gears.length);
 const forces = new ForcePanel();
