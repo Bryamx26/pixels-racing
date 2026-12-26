@@ -12,7 +12,7 @@ import * as THREE from 'three';
 import type { CarId } from '../cars';
 import type { Vehicle } from '../physics/vehicle';
 import { CarView } from '../render/carView';
-import { contactShadow, placeContact } from '../render/scene';
+import { contactShadow, disposeContact, placeContact } from '../render/scene';
 import type { Entrant, Race } from './race';
 
 interface Shown {
@@ -105,8 +105,7 @@ export class RaceView {
     this.group.removeFromParent();
     for (const s of this.shown) {
       s.view.dispose();
-      s.contact?.geometry.dispose();
-      (s.contact?.material as THREE.Material | undefined)?.dispose();
+      if (s.contact) disposeContact(s.contact);
     }
     this.shown.length = 0;
   }

@@ -15,6 +15,7 @@
  *   son passage (positions des voitures dans CROWD).
  */
 import * as THREE from 'three';
+import { MIRROR } from '../../../render/mirror';
 import * as T from './textures';
 import { translucency } from '../../../render/translucency';
 
@@ -356,7 +357,7 @@ function water(): THREE.Material {
   const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.035, metalness: 0, transparent: true, depthWrite: false, vertexColors: true });
   m.name = 'eau';
   m.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, WIND);
+    Object.assign(sh.uniforms, WIND, MIRROR);
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', '#include <common>\nattribute vec4 aCover;\nvarying vec3 vWaterW;\nvarying float vWaterD;')
       .replace(
@@ -378,6 +379,9 @@ function water(): THREE.Material {
         ${WIND_PARS}
         varying vec3 vWaterW;
         varying float vWaterD;
+        uniform sampler2D tMirror;
+        uniform mat4 uMirrorMat;
+        uniform vec2 uMirror;
         vec2 wSlope;
         float wCaustic;
         float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
@@ -428,7 +432,18 @@ function water(): THREE.Material {
         }`,
       )
       .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(-wSlope.x, 0.0, -wSlope.y, 0.0)).xyz);')
-      .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\nreflectedLight.directDiffuse *= 1.0 + wCaustic * 6.0;');
+      .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\nreflectedLight.directDiffuse *= 1.0 + wCaustic * 6.0;')
+      .replace(
+        '#include <lights_fragment_end>',
+        `#include <lights_fragment_end>
+        // Miroir plan (render/mirror.ts) : le vrai reflet de la scène, troublé par les rides.
+        if (uMirror.y > 0.5 && abs(vWaterW.y - uMirror.x) < 0.06) {
+          vec4 mc = uMirrorMat * vec4(vWaterW, 1.0);
+          vec3 mir = texture2D(tMirror, mc.xy / mc.w + wSlope * 0.5).rgb;
+          float F = 0.02 + 0.98 * pow(1.0 - saturate(dot(normal, geometryViewDir)), 5.0);
+          reflectedLight.indirectSpecular = mir * F;
+        }`,
+      );
   };
   m.customProgramCacheKey = () => 'env-eau';
   return m;

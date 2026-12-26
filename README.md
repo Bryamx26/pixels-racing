@@ -266,10 +266,34 @@ La caisse se salit vraiment : poussière, boue ou neige projetées par chaque ro
 couleur de ce que la surface soulève (`fx` de SURFACES), selon la vitesse et le glissement
 (`CarGrime`). Elle est lavée au départ.
 
+#### Les douze effets, un interrupteur chacun
+
+Paramètres > Effets visuels : chaque effet se coupe et se rallume en pleine course
+(`src/render/effects.ts`, réglage `effects`). Aucun ne touche à la physique ni au volant.
+
+| Effet | Où | Qualité |
+| --- | --- | --- |
+| Neige procédurale : deux blancs, congères, rides du vent (sastrugi), paillettes | `groundMaterial.ts` (`snowFx`) | toutes |
+| Ornières tassées : sculptures de pneus, bourrelets, fond plus sombre et lisse | `groundMaterial.ts` (route de terre) | toutes |
+| Glace brillante : les vraies plaques de glace du Col Blanc, bleues et fissurées | `groundMaterial.ts` | toutes |
+| Occlusion ambiante | `post.ts` | moyenne et plus |
+| Ombres de contact : sous la caisse et sous chaque pneu, au vrai point de contact | `scene.ts` (`placeContact`) | toutes |
+| Ciel photo au couchant (Poly Haven, CC0), tourné sur le soleil du jeu ; sans réseau, ciel calculé | `hdriSky.ts` | toutes |
+| Ombres douces (éteint : ombres nettes) | `scene.ts` | toutes |
+| Miroir de l'eau : la mare la plus proche reflète vraiment la scène | `mirror.ts` | haute, ultra |
+| Neige translucide : le soleil traverse les crêtes | `groundMaterial.ts`, `translucency.ts` | toutes |
+| Particules à contre-jour | `particles.ts` | toutes |
+| Lumière volumétrique : faisceaux des phares, rayons dans les trous d'ombre (24 pas, demi-résolution) | `post.ts` | haute, ultra |
+| Flou de mouvement : reprojection de la profondeur, 16 tirages, 8 % au plus, voitures nettes | `post.ts` | moyenne et plus |
+| Étalonnage cinéma : grain de pellicule, aberration de l'objectif, couleurs de l'heure | `post.ts` | moyenne et plus |
+| Champ de vision à la vitesse (éteint par défaut) : 58° → 63° de 180 à 230 km/h, caméra de poursuite | `scene.ts` | toutes |
+
 Captures sans écran : `npm run dev`, puis `node tools/rendu/capture.mjs <dossier>
 causse:afternoon:high:300` (épreuve, heure, qualité, indice de la piste, caméra : `chase`,
 `cockpit`… ou `eau0`, `eau2` pour une flaque ou une mare). `GRIME=0.7` salit la caisse,
-`PROBE=0` coupe la reprise des reflets.
+`PROBE=0` coupe la reprise des reflets, `OFF=all` (ou `OFF=neige,flou`) coupe des effets, `MOVE=160`
+prend la seconde image en roulant (flou), `HDRI=/fichier.hdr` remplace le ciel photo, caméra `soleil`
+face au soleil.
 
 ### Traces et particules des roues
 

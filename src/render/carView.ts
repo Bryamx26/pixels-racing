@@ -148,6 +148,11 @@ export class CarView {
     this.sedan.dispose();
   }
 
+  /** Projecteurs des phares (vides pour un adversaire). */
+  get beams(): readonly THREE.SpotLight[] {
+    return this.sedan.lights.beams;
+  }
+
   update(dt: number, opts: { headlights: boolean }): void {
     const car = this.car;
     const o = car.modelOrigin();

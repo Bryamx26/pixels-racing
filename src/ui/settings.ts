@@ -1,3 +1,4 @@
+import { defaultEffects, type EffectFlags } from '../render/effects';
 import type { CarId } from '../cars';
 import type { EventId } from '../track/worlds';
 import { mergeBindings, type Bindings } from '../input/bindings';
@@ -48,6 +49,8 @@ export interface Settings {
   coDriverVoice: boolean;
   /** Dernière course contre l'IA réglée (adversaires, niveau, tours, place sur la grille). */
   race: RaceConfig;
+  /** Interrupteurs des effets du rendu réaliste (render/effects.ts). */
+  effects: EffectFlags;
 }
 
 /** Peintures du garage, par voiture ; la première est celle d'origine. */
@@ -100,6 +103,7 @@ export function defaultSettings(): Settings {
     coDriverVoice: true,
     // Sur téléphone, moins d'adversaires : chacun a sa physique complète.
     race: { ...DEFAULT_RACE, opponents: coarsePointer() ? 3 : DEFAULT_RACE.opponents },
+    effects: defaultEffects(),
   };
 }
 
@@ -133,6 +137,7 @@ export function mergeSettings(raw: string | null, d: Settings): Settings {
       pedals: { ...d.pedals, ...s.pedals },
       bindings: mergeBindings(s.bindings),
       race: { ...d.race, ...s.race },
+      effects: { ...d.effects, ...s.effects },
     };
   } catch {
     return d;
