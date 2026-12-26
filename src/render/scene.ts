@@ -5,10 +5,17 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../physics/vehicle';
 import { VEHICLE_DATA } from '../vehicles/sportSedan/spec';
-import { PostPipeline } from './post';
+import { PostPipeline, type Grade } from './post';
 import { SkyBaker, type SkyLook } from './sky';
+import { Atmosphere, installAtmosphere } from './atmosphere';
+import { RIM } from './carLook';
+import { MovingProbe } from './probe';
 import type { Setting } from '../assets/environnement/ambiances';
 import type { SceneHooks } from '../assets/environnement/live';
+import { WIND } from '../assets/environnement/kit/materials';
+
+// Le brouillard maison doit remplacer celui de Three.js avant la compilation du premier matériau.
+installAtmosphere();
 
 export type CameraMode = 'chase' | 'cockpit' | 'hood' | 'bumper' | 'far';
 export const CAMERA_MODES: CameraMode[] = ['chase', 'cockpit', 'hood', 'bumper', 'far'];
@@ -37,13 +44,15 @@ interface QualityLevel {
   particles: number;
   /** Décor de la bibliothèque : part des objets gardés, et facteur des distances d'affichage. */
   decor: { density: number; distance: number };
+  /** Reflets repris au-dessus de la voiture tous les `probe` mètres (0 = seulement sur la grille). */
+  probe: number;
 }
 
 const LEVELS: Record<Quality, QualityLevel> = {
-  low: { shadow: 1024, post: null, pixelRatio: 1.5, tufts: 0, sky: 512, marks: 5000, particles: 400, decor: { density: 0.4, distance: 0.6 } },
-  medium: { shadow: 2048, post: { samples: 2, ao: 0, bloom: 0.22 }, pixelRatio: 1.25, tufts: 1, sky: 1024, marks: 14000, particles: 1000, decor: { density: 0.65, distance: 0.8 } },
-  high: { shadow: 4096, post: { samples: 4, ao: 10, bloom: 0.22 }, pixelRatio: 1.5, tufts: 2, sky: 1024, marks: 24000, particles: 2000, decor: { density: 0.9, distance: 1 } },
-  ultra: { shadow: 4096, post: { samples: 4, ao: 18, bloom: 0.22 }, pixelRatio: 2, tufts: 3, sky: 2048, marks: 40000, particles: 3600, decor: { density: 1, distance: 1.3 } },
+  low: { shadow: 1024, post: null, pixelRatio: 1.5, tufts: 0, sky: 512, marks: 5000, particles: 400, decor: { density: 0.4, distance: 0.6 }, probe: 0 },
+  medium: { shadow: 2048, post: { samples: 2, ao: 6, bloom: 0.22 }, pixelRatio: 1.25, tufts: 1, sky: 1024, marks: 14000, particles: 1000, decor: { density: 0.65, distance: 0.8 }, probe: 0 },
+  high: { shadow: 4096, post: { samples: 4, ao: 10, bloom: 0.22 }, pixelRatio: 1.5, tufts: 2, sky: 1024, marks: 24000, particles: 2000, decor: { density: 0.9, distance: 1 }, probe: 140 },
+  ultra: { shadow: 4096, post: { samples: 4, ao: 18, bloom: 0.22 }, pixelRatio: 2, tufts: 3, sky: 2048, marks: 40000, particles: 3600, decor: { density: 1, distance: 1.3 }, probe: 90 },
 };
 
 interface AmbianceLevel extends SkyLook {
@@ -53,14 +62,20 @@ interface AmbianceLevel extends SkyLook {
   exposure: number;
   /** Densité de la brume (1/m). */
   fog: number;
+  /** Étalonnage cinéma de l'heure. */
+  grade: Grade;
+  /** Lumière de contour des voitures (part du ciel, part du soleil). */
+  rim: number;
+  /** Nappe au ras du sol : densité au fond (1/m), hauteur (m), part des bancs ; diffusion du soleil et netteté du halo. */
+  mist: { ground: number; height: number; patchy: number; scatter: number; sharp: number };
 }
 
 const AMBIANCES: Record<Ambiance, AmbianceLevel> = {
   // Matin : soleil bas à l'est, lumière dorée et fraîche, brume qui traîne encore.
-  morning: { elevation: 11, azimuth: 108, turbidity: 3.4, rayleigh: 1.5, gain: 0.7, clouds: 0.4, cloudLit: [1.0, 0.84, 0.68], cloudShade: [0.36, 0.39, 0.47], sun: 3.8, sunColor: 0xffd6a8, env: 0.95, exposure: 0.92, fog: 0.00085 },
-  afternoon: { elevation: 34, azimuth: 215, turbidity: 1.6, rayleigh: 0.9, gain: 0.72, clouds: 0.5, cloudLit: [0.92, 0.95, 1.0], cloudShade: [0.42, 0.47, 0.55], sun: 4.6, sunColor: 0xfff0dc, env: 0.9, exposure: 0.82, fog: 0.00042 },
-  sunset: { elevation: 7, azimuth: 250, turbidity: 6, rayleigh: 2.2, gain: 0.75, clouds: 0.6, cloudLit: [1.0, 0.62, 0.36], cloudShade: [0.26, 0.24, 0.32], sun: 3.4, sunColor: 0xffb06a, env: 1, exposure: 0.95, fog: 0.0006 },
-  dusk: { elevation: 0.6, azimuth: 262, turbidity: 5, rayleigh: 2.6, gain: 0.42, clouds: 0.62, cloudLit: [0.26, 0.17, 0.16], cloudShade: [0.05, 0.06, 0.1], sun: 0.25, sunColor: 0xff9a66, env: 1.3, exposure: 1.7, fog: 0.0008 },
+  morning: { elevation: 11, azimuth: 108, turbidity: 3.4, rayleigh: 1.5, gain: 0.7, clouds: 0.4, cloudLit: [1.0, 0.84, 0.68], cloudShade: [0.36, 0.39, 0.47], sun: 3.8, sunColor: 0xffd6a8, env: 0.95, exposure: 0.92, fog: 0.00085, grade: { balance: [1.03, 1.0, 0.96], saturation: 1.05, contrast: 1.05, shadows: [-0.04, 0.0, 0.06], highlights: [0.05, 0.02, -0.05], vignette: 0.16, toe: 0.02, bloom: 1.1 }, rim: 0.9, mist: { ground: 0.0065, height: 16, patchy: 0.85, scatter: 0.9, sharp: 5 } },
+  afternoon: { elevation: 34, azimuth: 215, turbidity: 1.6, rayleigh: 0.9, gain: 0.72, clouds: 0.5, cloudLit: [0.92, 0.95, 1.0], cloudShade: [0.42, 0.47, 0.55], sun: 4.6, sunColor: 0xfff0dc, env: 0.9, exposure: 0.82, fog: 0.00042, grade: { balance: [1.0, 1.0, 0.99], saturation: 1.07, contrast: 1.07, shadows: [-0.03, 0.0, 0.04], highlights: [0.025, 0.01, -0.03], vignette: 0.14, toe: 0.015, bloom: 0.9 }, rim: 0.45, mist: { ground: 0.0006, height: 22, patchy: 0.5, scatter: 0.3, sharp: 6 } },
+  sunset: { elevation: 7, azimuth: 250, turbidity: 6, rayleigh: 2.2, gain: 0.75, clouds: 0.6, cloudLit: [1.0, 0.62, 0.36], cloudShade: [0.26, 0.24, 0.32], sun: 3.4, sunColor: 0xffb06a, env: 1, exposure: 0.95, fog: 0.0006, grade: { balance: [1.05, 1.0, 0.93], saturation: 1.1, contrast: 1.07, shadows: [-0.05, 0.0, 0.08], highlights: [0.06, 0.02, -0.06], vignette: 0.2, toe: 0.02, bloom: 1.25 }, rim: 1.2, mist: { ground: 0.0028, height: 20, patchy: 0.65, scatter: 1.15, sharp: 5 } },
+  dusk: { elevation: 0.6, azimuth: 262, turbidity: 5, rayleigh: 2.6, gain: 0.42, clouds: 0.62, cloudLit: [0.26, 0.17, 0.16], cloudShade: [0.05, 0.06, 0.1], sun: 0.25, sunColor: 0xff9a66, env: 1.3, exposure: 1.7, fog: 0.0008, grade: { balance: [0.96, 0.99, 1.05], saturation: 0.94, contrast: 1.05, shadows: [-0.04, 0.0, 0.08], highlights: [0.04, 0.01, -0.03], vignette: 0.24, toe: 0.025, bloom: 1.7 }, rim: 1.0, mist: { ground: 0.0035, height: 16, patchy: 0.6, scatter: 0.5, sharp: 4 } },
 };
 
 export interface GraphicsOptions {
@@ -84,8 +99,15 @@ export class GameScene implements SceneHooks {
   readonly sun: THREE.DirectionalLight;
   private fog = new THREE.FogExp2(0xffffff, 0.0005);
   private sky: SkyBaker;
+  /** Brume, nappe au sol, poussière et diffusion du soleil (dans tous les matériaux). */
+  readonly atmosphere = new Atmosphere();
+  /** Poussière ou neige soulevée par le pays (couleur linéaire, part) : réglée par l'épreuve. */
+  dust: [number, number, number, number] = [0, 0, 0, 0];
   private skyCube: THREE.WebGLCubeRenderTarget | null = null;
   private envMap: THREE.WebGLRenderTarget | null = null;
+  /** Reflets repris en route (probe.ts) ; `envMap` n'est alors plus utilisée. */
+  private moving: MovingProbe;
+  private probeAt = new THREE.Vector3();
   private post: PostPipeline | null = null;
   /** Ombre de contact sous la voiture. */
   readonly contact: THREE.Mesh;
@@ -105,6 +127,7 @@ export class GameScene implements SceneHooks {
   air: Setting['air'] = { fog: 1, haze: 0, clouds: 1, reliefFog: 0.5 };
   /** Lumière de l'heure choisie, avant l'ombre des arbres. */
   private base = { sun: 1, env: 1, exposure: 1 };
+  private grade: Grade | null = null;
   readonly sunColor = new THREE.Color();
   sunElevation = 30;
   /** Résolution adaptative : baisse l'échelle quand les images prennent trop de temps. */
@@ -118,7 +141,6 @@ export class GameScene implements SceneHooks {
   private v1 = new THREE.Vector3();
   private v2 = new THREE.Vector3();
   private v3 = new THREE.Vector3();
-  private m1 = new THREE.Matrix4();
 
   constructor(canvas: HTMLCanvasElement, options: GraphicsOptions) {
     this.options = options;
@@ -129,6 +151,7 @@ export class GameScene implements SceneHooks {
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.06, 5000);
     this.sky = new SkyBaker(this.renderer);
+    this.moving = new MovingProbe(this.renderer);
     this.scene.fog = this.fog;
 
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -182,6 +205,9 @@ export class GameScene implements SceneHooks {
     this.sun.shadow.map = null;
     this.post?.dispose();
     this.post = l.post ? new PostPipeline(this.renderer, 4, 4, l.post) : null;
+    if (this.grade) this.post?.setGrade(this.grade);
+    this.atmosphere.detail = q === 'high' || q === 'ultra';
+    this.moving.spacing = l.probe;
     this.scale = 1;
     this.resize();
   }
@@ -202,11 +228,18 @@ export class GameScene implements SceneHooks {
     this.fog.color.copy(horizon);
     this.fog.density = l.fog;
     this.sun.color.setHex(l.sunColor);
-    this.sunColor.setHex(l.sunColor);
     this.sun.intensity = l.sun;
     this.renderer.toneMappingExposure = l.exposure;
+    // Nappe au sol : le cadre l'épaissit (bois, vallées) ; la poussière vient du pays.
+    const m = l.mist, relief = air.reliefFog * 2;
+    this.atmosphere.look = { ground: m.ground * relief, height: m.height, patchy: m.patchy, dust: this.dust, scatter: m.scatter * (0.7 + 0.3 * air.fog), sharp: m.sharp };
+    this.atmosphere.setSun(this.sky.sunDir, this.sunColor.setHex(l.sunColor), l.sun);
+    // Contour des voitures : la couleur de l'horizon, réchauffée par le soleil.
+    RIM.uRim.value.copy(horizon).multiplyScalar(0.18 * l.rim).add(new THREE.Color().copy(this.sunColor).multiplyScalar(l.sun * 0.025 * l.rim));
     this.scene.environmentIntensity = l.env;
     this.base = { sun: l.sun, env: l.env, exposure: l.exposure };
+    this.grade = l.grade;
+    this.post?.setGrade(l.grade);
     this.captureEnvironment();
     this.setCanopy(this.canopy);
   }
@@ -251,30 +284,11 @@ export class GameScene implements SceneHooks {
     this.envMap = env;
     old?.dispose();
     pmrem.dispose();
+    this.moving.reset(this.probe);
   }
 
-  /** Ombre de contact : tache douce sous la caisse, là où la lumière du ciel n'entre pas. */
   private buildContact(): THREE.Mesh {
-    const S = 128;
-    const c = document.createElement('canvas');
-    c.width = c.height = S;
-    const g = c.getContext('2d')!;
-    const img = g.createImageData(S, S);
-    for (let y = 0; y < S; y++)
-      for (let x = 0; x < S; x++) {
-        const u = Math.abs((x / (S - 1)) * 2 - 1), v = Math.abs((y / (S - 1)) * 2 - 1);
-        const d = Math.hypot(Math.max(0, u - 0.62) / 0.36, Math.max(0, v - 0.5) / 0.46);
-        const k = Math.max(0, 1 - d);
-        img.data[(y * S + x) * 4 + 3] = 255 * k * k * (3 - 2 * k);
-      }
-    g.putImageData(img, 0, 0);
-    const m = new THREE.Mesh(
-      new THREE.PlaneGeometry(5.7, 2.6).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: new THREE.CanvasTexture(c), color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
-    );
-    m.name = 'OmbreContact';
-    m.renderOrder = 1;
-    return m;
+    return contactShadow();
   }
 
   /** Soleil calé sur la grille de la carte d'ombre : les bords d'ombre ne grouillent pas. */
@@ -299,14 +313,7 @@ export class GameScene implements SceneHooks {
     const l = Math.hypot(f.x, f.z) || 1;
     const fx = f.x / l, fz = f.z / l;
     this.aimSun(this.origin, fx, fz);
-    // Posée à plat sur le sol réel, plus pâle quand la voiture décolle.
-    const g = car.ground.sample(o.x, o.z, o.y + 1);
-    const n = this.v2.set(g.nx, g.ny, g.nz);
-    const t = this.v1.set(fx, -(fx * g.nx + fz * g.nz) / g.ny, fz).normalize();
-    this.m1.makeBasis(t, n, this.v3.crossVectors(t, n));
-    this.contact.quaternion.setFromRotationMatrix(this.m1);
-    this.contact.position.set(o.x, g.y + 0.012, o.z);
-    (this.contact.material as THREE.MeshBasicMaterial).opacity = 0.8 * Math.max(0, 1 - Math.max(0, o.y - g.y - 0.05) * 1.6);
+    placeContact(this.contact, car);
   }
 
   /**
@@ -379,6 +386,15 @@ export class GameScene implements SceneHooks {
 
   render(dt: number): void {
     if (this.adaptive) this.adapt(dt);
+    const w = WIND.uWindDir.value, k = 1.5 + 3 * WIND.uWind.value;
+    this.atmosphere.update(dt, { x: w.x * k, z: w.z * k });
+    // Reflets : nouvelle prise de vue au-dessus de la voiture quand elle s'est assez éloignée.
+    const env = this.moving.step(this.scene, this.probeAt.set(this.origin.x, this.origin.y + 2.2, this.origin.z), this.dynamic);
+    if (env) {
+      this.envMap?.dispose();
+      this.envMap = null;
+      this.scene.environment = env.texture;
+    }
     if (this.post) this.post.render(this.scene, this.camera);
     else this.renderer.render(this.scene, this.camera);
   }
@@ -401,4 +417,57 @@ export class GameScene implements SceneHooks {
 
 function angle(a: number): number {
   return a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
+}
+
+let contactTexture: THREE.CanvasTexture | null = null;
+
+/**
+ * Ombre de contact : tache douce sous la caisse, là où la lumière du ciel n'entre pas, plus
+ * sombre sous les quatre roues. Une par voiture (joueur et adversaires) : sans elle, une voiture
+ * semble flotter dès que l'ombre du soleil tombe de côté.
+ */
+export function contactShadow(): THREE.Mesh {
+  if (!contactTexture) {
+    const S = 128;
+    const c = document.createElement('canvas');
+    c.width = c.height = S;
+    const g = c.getContext('2d')!;
+    const img = g.createImageData(S, S);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const u = Math.abs((x / (S - 1)) * 2 - 1), v = Math.abs((y / (S - 1)) * 2 - 1);
+        const d = Math.hypot(Math.max(0, u - 0.62) / 0.36, Math.max(0, v - 0.5) / 0.46);
+        const k = Math.max(0, 1 - d);
+        // Sous les pneus (essieux à ±1,3 m, voies à ±0,78 m), l'ombre se resserre et fonce.
+        const tyre = Math.exp(-(((u - 0.46) / 0.12) ** 2) - (((v - 0.6) / 0.15) ** 2));
+        img.data[(y * S + x) * 4 + 3] = 255 * Math.min(1, k * k * (3 - 2 * k) * 0.82 + tyre * 0.35);
+      }
+    g.putImageData(img, 0, 0);
+    contactTexture = new THREE.CanvasTexture(c);
+  }
+  const m = new THREE.Mesh(
+    new THREE.PlaneGeometry(5.7, 2.6).rotateX(-Math.PI / 2),
+    new THREE.MeshBasicMaterial({ map: contactTexture, color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
+  );
+  m.name = 'OmbreContact';
+  m.renderOrder = 1;
+  return m;
+}
+
+const cq = new THREE.Quaternion(), cf = new THREE.Vector3(), cn = new THREE.Vector3(), ct = new THREE.Vector3(), cb = new THREE.Vector3(), cm = new THREE.Matrix4();
+
+/** Pose l'ombre de contact à plat sur le sol réel, sous la voiture ; plus pâle quand elle décolle. */
+export function placeContact(mesh: THREE.Mesh, car: Vehicle): void {
+  const o = car.modelOrigin();
+  cq.set(car.rot.x, car.rot.y, car.rot.z, car.rot.w);
+  cf.set(1, 0, 0).applyQuaternion(cq);
+  const l = Math.hypot(cf.x, cf.z) || 1;
+  const fx = cf.x / l, fz = cf.z / l;
+  const g = car.ground.sample(o.x, o.z, o.y + 1);
+  cn.set(g.nx, g.ny, g.nz);
+  ct.set(fx, -(fx * g.nx + fz * g.nz) / g.ny, fz).normalize();
+  cm.makeBasis(ct, cn, cb.crossVectors(ct, cn));
+  mesh.quaternion.setFromRotationMatrix(cm);
+  mesh.position.set(o.x, g.y + 0.012, o.z);
+  (mesh.material as THREE.MeshBasicMaterial).opacity = 0.8 * Math.max(0, 1 - Math.max(0, o.y - g.y - 0.05) * 1.6);
 }

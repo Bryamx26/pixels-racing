@@ -7,6 +7,7 @@ import { roadWear } from '../physics/relief';
 import { Surface } from '../physics/ground';
 import { Circuit, KERB_W } from '../track/circuit';
 import { seeded } from './noise';
+import { translucency } from './translucency';
 
 const CHUNK = 20; // échantillons par tronçon (40 m)
 
@@ -15,7 +16,7 @@ export class GrassTufts {
   readonly group = new THREE.Group();
   private chunks = new Map<number, THREE.InstancedMesh>();
   private geo: THREE.BufferGeometry;
-  private mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide });
+  private mat = translucentGrass(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.9, side: THREE.DoubleSide }));
   private count: number;
   /** Portée en tronçons (0 = pas d'herbe 3D). */
   range = 2;
@@ -93,4 +94,13 @@ export class GrassTufts {
         built = true;
       }
   }
+}
+
+/** Brins fins : le soleil les traverse à contre-jour (render/translucency.ts). */
+function translucentGrass(m: THREE.MeshStandardMaterial): THREE.MeshStandardMaterial {
+  m.onBeforeCompile = (sh) => {
+    sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', translucency('1.0', 'vec3(1.0, 1.15, 0.55)', 1.2, 0.3));
+  };
+  m.customProgramCacheKey = () => 'touffes-sss';
+  return m;
 }

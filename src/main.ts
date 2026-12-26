@@ -87,6 +87,16 @@ scene.probe.set(circuit.samples[0].x, circuit.samples[0].y + 2.2, circuit.sample
 track.environment.prime(scene.probe);
 // Air du cadre d'ambiance (forêt, montagne, neige, campagne, collines) : brume, voile, nuages.
 scene.air = track.setting.air;
+{
+  // Nappe de brume posée au fond des vallées de l'épreuve ; poussière du pays (terre, neige).
+  const ys = circuit.samples.map((s) => s.y).sort((a, b) => a - b);
+  scene.atmosphere.floor = ys[Math.floor(ys.length * 0.1)] - 4;
+  const count = { terre: 0, neige: 0 } as Record<string, number>;
+  for (const b of track.biomes) count[b] = (count[b] ?? 0) + 1;
+  const n = track.biomes.length || 1;
+  if (count.neige > n * 0.4) scene.dust = [0.78, 0.83, 0.9, 0.35];
+  else if (count.terre > n * 0.4) scene.dust = [0.42, 0.34, 0.24, 0.3];
+}
 scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
 controls.carLockDeg = CAR.steering.lockDeg;
@@ -181,6 +191,7 @@ function toGrid(): void {
   else place(N - 6, -2.6);
   coDriver?.reset(0);
   car.repair();
+  view.grime.wash();
   hud.clearAlert();
   lap.reset();
 }
@@ -189,6 +200,7 @@ function toShowcase(): void {
   // Sur un monde de l'éditeur, plus court, l'indice est ramené sur la piste.
   place((circuit.def.rally ? 120 : 1090) % N, circuit.def.rally ? 1.2 : 1.5);
   car.repair();
+  view.grime.wash();
 }
 /** Remise en piste au plus près (touche R). */
 function respawn(): void {
@@ -272,6 +284,8 @@ let ghost: { run: GhostRun; puppet: Vehicle } | null = null;
 /** Temps avant l'écran des résultats, une fois la ligne franchie. */
 let finishWait = -1;
 const savedRefs = new Set<object>();
+/** Voitures que le public suit : le joueur d'abord, puis les adversaires. */
+let crowdCars: Vehicle[] = [car];
 
 /** Prépare une course : adversaires sur la grille, tableau de bord, fantôme. */
 function prepareRace(): void {
@@ -290,6 +304,9 @@ function prepareRace(): void {
     }
   }
   scene.scene.add(raceView.group);
+  // Ni les adversaires ni leurs ombres ne figurent dans les reflets du décor.
+  scene.dynamic.add(raceView.group);
+  crowdCars = [car, ...race.entrants.filter((e) => !e.player).map((e) => e.car)];
   raceHud = new RaceHud(race, circuit, (t, d) => hud.toast(t, d));
   ghostRec.reset();
   finishWait = -1;
@@ -302,7 +319,9 @@ function prepareRace(): void {
 }
 function endRace(): void {
   race?.dispose();
+  if (raceView) scene.dynamic.delete(raceView.group);
   raceView?.dispose();
+  crowdCars = [car];
   raceHud?.dispose();
   race = null;
   raceView = null;
@@ -695,7 +714,7 @@ function drawScene(dt: number): void {
   track.environment.setQuality(scene.decor);
   track.environment.update(scene.camera);
   // Vent, public qui suit les voitures, lumière sous les arbres, rayons de soleil.
-  track.live.update(dt, scene.camera, scene, [car]);
+  track.live.update(dt, scene.camera, scene, crowdCars);
   if (state === 'drive' && nearSample >= 0)
     ambient.update(dt, scene.camera, track.biomes[nearSample], effects.particles, scene.effects.particles * scene.decor.density, (x, z) => circuit.ground.sample(x, z).y);
   effects.update(scene);

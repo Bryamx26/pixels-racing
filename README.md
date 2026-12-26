@@ -243,7 +243,33 @@ Aucune image téléchargée : les textures PBR (couleur, relief, rugosité) sont
 chargement. Route avec fissures, réparations, gomme et marquages usés aux endroits où la physique
 a du relief ; herbe, terre et graviers mélangés dans le shader ; ciel physique avec nuages ;
 reflets tirés de la vraie scène ; ombres, occlusion ambiante, halo. Quatre niveaux de qualité,
-trois lumières (après-midi, coucher de soleil, tombée de la nuit) et résolution adaptative.
+quatre lumières (matin, après-midi, coucher de soleil, tombée de la nuit) et résolution adaptative.
+
+### Réalisme et ambiance
+
+| Technique | Où | Qualité |
+| --- | --- | --- |
+| Bruit procédural (sable, terre, rouille) | `textures.ts`, `groundMaterial.ts` (rides de sable : `look.ripples`), rouille du métal du décor (`kit/materials.ts`, option `rust`) | toutes |
+| Relief (normal maps) | sols tirés de la hauteur des textures ; lèvres des fissures de l'enrobé ; écailles de rouille | toutes |
+| Rugosité par matière | chrome, peinture vernie, plastiques, terre, asphalte, glace, eau ; la saleté rend la caisse mate | toutes |
+| Occlusion ambiante (SSAO) | `post.ts`, demi-résolution, tirée de la profondeur | 6 / 10 / 18 tirages (moyenne / haute / ultra) |
+| Ombres douces | PCF douce calée sur la grille d'ombre ; ombre de contact sous chaque voiture, adversaires compris, plus sombre sous les pneus (`contactShadow`) | toutes |
+| Diffusion sous la surface | `translucency.ts` : feuilles, herbe, drapeaux à contre-jour ; neige (sols et décor) bleutée dans ses ombres propres | toutes |
+| Reflets | photo à 360° du décor reprise au-dessus de la voiture tous les 140 m (haute) ou 90 m (ultra), une face par image (`probe.ts`) | haute, ultra |
+| Eau et caustiques | flaques et mares (`terrain/eau`, `terrain/mare`) : fond réfracté, absorption, caustiques ombrées, rides du vent, Fresnel | toutes |
+| Lumière de contour | `carLook.ts` : liseré du ciel et du soleil, plus fort à contre-jour, réglé par l'heure | toutes |
+| Brouillard volumétrique | `atmosphere.ts` : nappe au fond des vallées (intégrale exacte en altitude), poussière ou neige du pays, diffusion du soleil ; bancs qui dérivent au vent | bancs en haute et ultra |
+| Bloom et émissifs | halo HDR des feux, plus fort à la nuit tombante | moyenne et plus |
+| Tone mapping cinéma | `post.ts` : ACES, balance des blancs, ombres et hautes lumières teintées, contraste, vignettage, tramage anti-bandes, un étalonnage par heure | moyenne et plus |
+
+La caisse se salit vraiment : poussière, boue ou neige projetées par chaque roue au sol, à la
+couleur de ce que la surface soulève (`fx` de SURFACES), selon la vitesse et le glissement
+(`CarGrime`). Elle est lavée au départ.
+
+Captures sans écran : `npm run dev`, puis `node tools/rendu/capture.mjs <dossier>
+causse:afternoon:high:300` (épreuve, heure, qualité, indice de la piste, caméra : `chase`,
+`cockpit`… ou `eau0`, `eau2` pour une flaque ou une mare). `GRIME=0.7` salit la caisse,
+`PROBE=0` coupe la reprise des reflets.
 
 ### Traces et particules des roues
 

@@ -54,6 +54,9 @@ export const BIOMES: Record<Exclude<Biome, 'circuit'>, BiomeRules> = {
       { id: 'debris', variants: [4], per100: 0.6, band: [3, 16] },
       { id: 'rocher', variants: [0, 2], per100: 2.2, band: [1.5, 25], cluster: [1, 3], spread: 3 },
       { id: 'pierre', per100: 3, band: [0.3, 5] },
+      // Flaques dans les creux du bas-côté, et une mare de temps en temps sous les arbres.
+      { id: 'eau', per100: 0.9, band: [0.2, 4] },
+      { id: 'mare', per100: 0.12, band: [8, 40] },
     ],
     lines: [{ id: 'cloture', variants: [0, 2], perKm: 0.35, run: [25, 70], offset: [4, 9] }],
   },
@@ -68,6 +71,8 @@ export const BIOMES: Record<Exclude<Biome, 'circuit'>, BiomeRules> = {
       { id: 'rocher', variants: [0, 1, 2], per100: 2.6, band: [1.5, 30], cluster: [1, 4], spread: 4 },
       { id: 'buisson', variants: [1, 2], per100: 3.5, band: [1.5, 18], cluster: [1, 2], spread: 2 },
       { id: 'debris', variants: [0, 3], per100: 3, band: [0.3, 8] },
+      { id: 'eau', per100: 0.5, band: [0.1, 3] },
+      { id: 'mare', per100: 0.08, band: [10, 45] },
     ],
     lines: [
       { id: 'cloture', perKm: 0.6, run: [30, 90], offset: [3, 7] },
@@ -95,6 +100,8 @@ export const BIOMES: Record<Exclude<Biome, 'circuit'>, BiomeRules> = {
       { id: 'rocher', variants: [0, 1], per100: 0.8, band: [3, 25] },
       { id: 'pierre', variants: [1], per100: 1.5, band: [0.3, 4] },
       { id: 'signalisation', variants: [2], per100: 2, band: [0.6, 0.9] },
+      { id: 'eau', variants: [0], per100: 0.3, band: [0.4, 3] },
+      { id: 'mare', per100: 0.08, band: [12, 50] },
     ],
     lines: [
       { id: 'barriere', variants: [0, 1], perKm: 0.9, run: [20, 50], offset: [0.4, 0.8] },

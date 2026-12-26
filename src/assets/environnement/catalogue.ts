@@ -19,6 +19,8 @@ import { pneu } from './rallye/pneu/asset';
 import { rubalise } from './rallye/rubalise/asset';
 import { signalisation } from './rallye/signalisation/asset';
 import { spectateur } from './rallye/spectateur/asset';
+import { eau } from './terrain/eau/asset';
+import { mare } from './terrain/mare/asset';
 import { neige } from './terrain/neige/asset';
 import { pierre } from './terrain/pierre/asset';
 import { rocher } from './terrain/rocher/asset';
@@ -28,7 +30,7 @@ import { buisson } from './vegetation/buisson/asset';
 import { herbe } from './vegetation/herbe/asset';
 import { sapin } from './vegetation/sapin/asset';
 
-export const ASSETS: Record<string, AssetDef> = Object.fromEntries([arbre, sapin, buisson, herbe, rocher, pierre, terre, neige, barriere, panneau, poteau, cloture, lampadaire, spectateur, botteDePaille, pneu, signalisation, drapeau, caisse, rubalise, controle, brouillard, particules, debris].map((a) => [a.info.id, a]));
+export const ASSETS: Record<string, AssetDef> = Object.fromEntries([arbre, sapin, buisson, herbe, rocher, pierre, terre, neige, eau, mare, barriere, panneau, poteau, cloture, lampadaire, spectateur, botteDePaille, pneu, signalisation, drapeau, caisse, rubalise, controle, brouillard, particules, debris].map((a) => [a.info.id, a]));
 
 export const ASSET_IDS = Object.keys(ASSETS);
 

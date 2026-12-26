@@ -16,6 +16,7 @@
  */
 import * as THREE from 'three';
 import * as T from './textures';
+import { translucency } from '../../../render/translucency';
 
 interface Patch {
   foliage?: boolean;
@@ -28,6 +29,10 @@ interface Patch {
   cover?: boolean;
   /** Rugosité de la couche (neige plus lisse, poussière plus mate). */
   coverRoughness?: number;
+  /** Lumière qui traverse la matière (render/translucency.ts) : teinte transmise, parts à contre-jour et diffuse. */
+  sss?: { tint: string; back: number; wrap: number };
+  /** Rouille procédurale sur le métal (part maximale couverte, 0..1). */
+  rust?: number;
 }
 
 /**
@@ -194,7 +199,7 @@ const CROWD_VERTEX = `#include <begin_vertex>
 
 function patch(m: THREE.MeshStandardMaterial, key: string, p: Patch): THREE.MeshStandardMaterial {
   m.name = key;
-  if (!p.foliage && !p.triplanar && !p.cover && !p.wind && !p.crowd) return m;
+  if (!p.foliage && !p.triplanar && !p.cover && !p.wind && !p.crowd && !p.sss && !p.rust) return m;
   m.onBeforeCompile = (sh) => {
     if (p.wind) {
       Object.assign(sh.uniforms, WIND);
@@ -233,11 +238,67 @@ function patch(m: THREE.MeshStandardMaterial, key: string, p: Patch): THREE.Mesh
         .replace('#include <color_fragment>', '#include <color_fragment>\ndiffuseColor.rgb = mix(diffuseColor.rgb, vCover.rgb, vCover.a);')
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, ${(p.coverRoughness ?? 0.6).toFixed(3)}, vCover.a);`);
     }
+    if (p.sss) sh.fragmentShader = sh.fragmentShader.replace('#include <lights_fragment_begin>', translucency('1.0', p.sss.tint, p.sss.back, p.sss.wrap));
+    if (p.rust) rust(sh, p.rust);
     if (p.foliage)
       sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', THREE.ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0', '1.0'));
   };
   m.customProgramCacheKey = () => `env-${key}`;
   return m;
+}
+
+/**
+ * Rouille : plaques irrégulières (bruit à deux échelles dans le repère de l'objet), plus présentes
+ * en bas (eau qui stagne) ; brun-orange mat et non métallique, avec un relief de cloques et
+ * d'écailles. Le relief est tiré des dérivées écran de la hauteur (aucune texture de plus).
+ */
+function rust(sh: THREE.WebGLProgramParametersWithUniforms, cover: number): void {
+  if (!sh.vertexShader.includes('varying vec3 vRustPos'))
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nvarying vec3 vRustPos;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvRustPos = position;');
+  sh.fragmentShader = sh.fragmentShader
+    .replace(
+      '#include <common>',
+      `#include <common>
+      varying vec3 vRustPos;
+      float rHash(vec3 p) { p = fract(p * 0.3183099 + 0.1); p *= 17.0; return fract(p.x * p.y * p.z * (p.x + p.y + p.z)); }
+      float rNoise(vec3 x) {
+        vec3 i = floor(x), f = fract(x);
+        f = f * f * (3.0 - 2.0 * f);
+        return mix(mix(mix(rHash(i), rHash(i + vec3(1, 0, 0)), f.x), mix(rHash(i + vec3(0, 1, 0)), rHash(i + vec3(1, 1, 0)), f.x), f.y),
+                   mix(mix(rHash(i + vec3(0, 0, 1)), rHash(i + vec3(1, 0, 1)), f.x), mix(rHash(i + vec3(0, 1, 1)), rHash(i + vec3(1, 1, 1)), f.x), f.y), f.z);
+      }
+      float rustK, rustH;`,
+    )
+    .replace(
+      '#include <roughnessmap_fragment>',
+      `#include <roughnessmap_fragment>
+      {
+        vec3 rp = vRustPos;
+        float n = rNoise(rp * 3.1) * 0.6 + rNoise(rp * 11.0 + 3.7) * 0.3 + rNoise(rp * 37.0) * 0.1;
+        float low = 1.0 - smoothstep(0.0, 1.2, rp.y);
+        rustK = smoothstep(0.62, 0.7, n + low * 0.22 + ${(cover - 0.55).toFixed(3)});
+        rustH = rustK * (0.5 + rNoise(rp * 60.0));
+        vec3 rc = mix(vec3(0.16, 0.05, 0.015), vec3(0.36, 0.13, 0.035), rNoise(rp * 23.0));
+        diffuseColor.rgb = mix(diffuseColor.rgb, rc, rustK);
+        roughnessFactor = mix(roughnessFactor, 0.9, rustK);
+      }`,
+    )
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - rustK;')
+    .replace(
+      '#include <normal_fragment_maps>',
+      `#include <normal_fragment_maps>
+      {
+        // Relief des écailles : gradient de surface (Mikkelsen) à partir des dérivées de la hauteur.
+        vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition);
+        // Écailles de 2 à 3 mm d'épaisseur.
+        float hx = dFdx(rustH * 0.0025), hy = dFdy(rustH * 0.0025);
+        vec3 r1 = cross(dpy, normal), r2 = cross(normal, dpx);
+        float det = dot(dpx, r1);
+        normal = normalize(abs(det) * normal - sign(det) * (hx * r1 + hy * r2));
+      }`,
+    );
 }
 
 const cache = new Map<string, THREE.Material>();
@@ -258,24 +319,120 @@ const MAKERS: Record<string, Maker> = {
     patch(
       new THREE.MeshStandardMaterial({ map: T.foliageAtlas(), alphaTest: 0.4, alphaToCoverage: true, side: THREE.DoubleSide, roughness: 0.82, vertexColors: true }),
       'feuillage',
-      { foliage: true, wind: 'leaves' },
+      { foliage: true, wind: 'leaves', sss: { tint: 'vec3(1.05, 1.2, 0.5)', back: 1.5, wrap: 0.3 } },
     ),
   roche: withTex('roche', T.rockTexture, { roughness: 0.9, vertexColors: true }, { triplanar: 2.4, cover: true, coverRoughness: 0.62 }, 1.1),
   terre: withTex('terre', T.soilTexture, { roughness: 0.97, vertexColors: true }, { triplanar: 1.2, cover: true, coverRoughness: 0.6 }, 1.2),
-  neige: withTex('neige', T.snowTexture, { roughness: 0.62, vertexColors: true, color: 0xdfe4ea }, { triplanar: 2.4 }, 0.6),
+  neige: withTex('neige', T.snowTexture, { roughness: 0.62, vertexColors: true, color: 0xdfe4ea }, { triplanar: 2.4, sss: { tint: 'vec3(0.55, 0.78, 1.0)', back: 0.2, wrap: 0.45 } }, 0.6),
   beton: withTex('beton', T.concreteTexture, { roughness: 0.88, vertexColors: true }),
   bois: withTex('bois', T.woodTexture, { roughness: 0.9, vertexColors: true }, {}, 1.4),
   paille: withTex('paille', T.strawTexture, { roughness: 0.96, vertexColors: true }, {}, 1.3),
   caoutchouc: withTex('caoutchouc', T.rubberTexture, { roughness: 0.86, vertexColors: true }, {}, 1.5),
-  metal: withTex('metal', T.metalTexture, { metalness: 0.75, roughness: 1, vertexColors: true }),
+  metal: withTex('metal', T.metalTexture, { metalness: 0.75, roughness: 1, vertexColors: true }, { rust: 0.55 }),
   tissu: withTex('tissu', T.fabricTexture, { roughness: 0.92, vertexColors: true }, {}, 0.6),
   foule: withTex('foule', T.fabricTexture, { roughness: 0.92, vertexColors: true }, { crowd: true }, 0.6),
   signaletique: () => patch(new THREE.MeshStandardMaterial({ map: T.signAtlas(), roughness: 0.55, metalness: 0.05, vertexColors: true }), 'signaletique', {}),
-  drapeau: () => patch(new THREE.MeshStandardMaterial({ map: T.signAtlas(), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }), 'drapeau', { foliage: true, wind: 'cloth' }),
-  herbe: std('herbe', { vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }, { foliage: true, wind: 'grass' }),
+  drapeau: () => patch(new THREE.MeshStandardMaterial({ map: T.signAtlas(), roughness: 0.8, side: THREE.DoubleSide, vertexColors: true }), 'drapeau', { foliage: true, wind: 'cloth', sss: { tint: 'vec3(1.0)', back: 0.8, wrap: 0.1 } }),
+  herbe: std('herbe', { vertexColors: true, roughness: 0.88, side: THREE.DoubleSide }, { foliage: true, wind: 'grass', sss: { tint: 'vec3(1.0, 1.15, 0.55)', back: 1.2, wrap: 0.3 } }),
   plastique: std('plastique', { vertexColors: true, roughness: 0.6 }),
   brume: () => billboard(),
+  eau: () => water(),
 };
+
+/**
+ * Eau peu profonde (terrain/eau) : l'eau elle-même ne se voit presque pas, ce sont le fond, la
+ * lumière et les reflets qui la dessinent.
+ * - Fond (boue, graviers) lu au point où le rayon de vue le touche après réfraction : il glisse
+ *   quand on se déplace, plus dans les parties profondes.
+ * - Absorption : le rouge disparaît d'abord, l'eau prend une teinte brun-vert avec la profondeur
+ *   et l'angle (plus d'eau traversée en regardant de biais).
+ * - Caustiques : les rides concentrent la lumière du soleil en réseau mouvant sur le fond. Elles
+ *   ne modulent que la lumière directe du soleil, déjà ombrée : à l'ombre d'un arbre, plus rien.
+ * - Rides du vent qui font onduler reflets et caustiques ; reflets et Fresnel par le PBR de
+ *   Three.js (rugosité très basse) : ciel et décor au loin, fond bien visible de près.
+ * - Bord : la profondeur tombe à zéro, l'eau devient transparente et se fond dans le sol.
+ */
+function water(): THREE.Material {
+  const m = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.035, metalness: 0, transparent: true, depthWrite: false, vertexColors: true });
+  m.name = 'eau';
+  m.onBeforeCompile = (sh) => {
+    Object.assign(sh.uniforms, WIND);
+    sh.vertexShader = sh.vertexShader
+      .replace('#include <common>', '#include <common>\nattribute vec4 aCover;\nvarying vec3 vWaterW;\nvarying float vWaterD;')
+      .replace(
+        '#include <begin_vertex>',
+        `#include <begin_vertex>
+        {
+          vec4 ww = vec4(transformed, 1.0);
+          #ifdef USE_INSTANCING
+            ww = instanceMatrix * ww;
+          #endif
+          vWaterW = (modelMatrix * ww).xyz;
+          vWaterD = aCover.x;
+        }`,
+      );
+    sh.fragmentShader = sh.fragmentShader
+      .replace(
+        '#include <common>',
+        `#include <common>
+        ${WIND_PARS}
+        varying vec3 vWaterW;
+        varying float vWaterD;
+        vec2 wSlope;
+        float wCaustic;
+        float wHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+        float wNoise(vec2 p) {
+          vec2 i = floor(p), f = fract(p);
+          f = f * f * (3.0 - 2.0 * f);
+          return mix(mix(wHash(i), wHash(i + vec2(1, 0)), f.x), mix(wHash(i + vec2(0, 1)), wHash(i + vec2(1, 1)), f.x), f.y);
+        }
+        // Réseau de caustiques : turbulence de sinus repliés (quatre itérations), lignes fines et vives.
+        float caustics(vec2 p, float t) {
+          vec2 i = p;
+          float c = 1.0;
+          for (int n = 0; n < 4; n++) {
+            float tt = t * (1.0 - 3.5 / float(n + 1));
+            i = p + vec2(cos(tt - i.x) + sin(tt + i.y), sin(tt - i.y) + cos(tt + i.x));
+            c += 1.0 / length(vec2(p.x / (sin(i.x + tt) / 0.005), p.y / (cos(i.y + tt) / 0.005)));
+          }
+          c = 1.17 - pow(c / 4.0, 1.4);
+          return pow(abs(c), 8.0);
+        }`,
+      )
+      .replace(
+        '#include <map_fragment>',
+        `{
+          float depth = vWaterD * 0.22;
+          vec3 V = normalize(vWaterW - cameraPosition);
+          vec2 p = vWaterW.xz;
+          float t = uTime;
+          vec2 wd = normalize(uWindDir.xz + 1e-4);
+          // Rides : trois trains d'ondes courtes poussés par le vent et un clapot de bruit.
+          float k1 = dot(p, wd) * 9.0 - t * 3.1, k2 = dot(p, vec2(-wd.y, wd.x) * 0.6 + wd * 0.8) * 14.0 - t * 4.3, k3 = dot(p, vec2(wd.y, -wd.x) * 0.7 + wd * 0.7) * 23.0 - t * 5.7;
+          float amp = 0.006 + 0.01 * uWind;
+          wSlope = (wd * cos(k1) * 9.0 + (vec2(-wd.y, wd.x) * 0.6 + wd * 0.8) * cos(k2) * 14.0 * 0.6 + (vec2(wd.y, -wd.x) * 0.7 + wd * 0.7) * cos(k3) * 23.0 * 0.3) * amp * 0.1;
+          wSlope += (vec2(wNoise(p * 6.0 + t * 0.7), wNoise(p * 6.0 + 17.0 - t * 0.6)) - 0.5) * 0.025;
+          // Fond vu à travers : décalé par la réfraction (indice 1,33) et par les rides.
+          vec2 bp = p + V.xz / max(-V.y, 0.18) * depth * 0.75 + wSlope * depth * 1.5;
+          float n1 = wNoise(bp * 2.7), n2 = wNoise(bp * 11.0), n3 = wNoise(bp * 37.0);
+          vec3 bed = mix(vec3(0.075, 0.06, 0.042), vec3(0.2, 0.17, 0.12), n1 * 0.6 + n2 * 0.3 + n3 * 0.1);
+          // Graviers et feuilles mortes au fond.
+          bed = mix(bed, vec3(0.28, 0.25, 0.2) * (0.7 + 0.6 * n3), smoothstep(0.72, 0.8, n2 + n3 * 0.2) * 0.7);
+          // Caustiques : il faut quelques centimètres d'eau ; au fond, elles s'étalent et pâlissent.
+          wCaustic = caustics(bp * 2.6, t * 0.55) * smoothstep(0.0, 0.05, depth) * exp(-depth * 4.0);
+          // Absorption sur le trajet dans l'eau, et lumière diffusée par l'eau trouble.
+          float path = depth / max(-V.y, 0.2) + depth;
+          vec3 tr = exp(-path * vec3(4.5, 2.8, 2.2));
+          diffuseColor.rgb *= bed * tr + vec3(0.035, 0.05, 0.045) * (1.0 - tr);
+          diffuseColor.a = smoothstep(0.0, 0.25, vWaterD) * 0.97;
+        }`,
+      )
+      .replace('#include <normal_fragment_maps>', 'normal = normalize(normal + (viewMatrix * vec4(-wSlope.x, 0.0, -wSlope.y, 0.0)).xyz);')
+      .replace('#include <lights_fragment_begin>', '#include <lights_fragment_begin>\nreflectedLight.directDiffuse *= 1.0 + wCaustic * 6.0;');
+  };
+  m.customProgramCacheKey = () => 'env-eau';
+  return m;
+}
 
 /**
  * Brume et particules : quadrilatères toujours tournés vers la caméra. Chaque sommet porte le

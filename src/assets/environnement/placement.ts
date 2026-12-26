@@ -267,7 +267,7 @@ export function placeEnvironment(c: Circuit, opts: PlaceOptions = {}): Placement
     if (opt.free !== false && !occ.free(x, z, foot)) return null;
     const g = q.groundAt(x, z, Math.max(0.4, Math.min(1.5, foot)));
     const slope = Math.acos(Math.min(1, g.ny));
-    if (slope > (opt.maxSlope ?? 0.6)) return null;
+    if (slope > (opt.maxSlope ?? inf.maxSlope ?? 0.6)) return null;
     // Orientation : droit, épouse la pente, ou entre les deux.
     const k = inf.align === 'ground' ? 1 : inf.align === 'lean' ? 0.5 : 0;
     let nx = g.nx * k, ny = 1 - k + g.ny * k, nz = g.nz * k;
@@ -276,7 +276,7 @@ export function placeEnvironment(c: Circuit, opts: PlaceOptions = {}): Placement
     ny /= l;
     nz /= l;
     // Enfoncement : de base, plus la moitié du dénivelé sous l'emprise de ce qui ne suit pas la pente.
-    const sink = inf.sink * scale + foot * Math.tan(slope) * (1 - k) * 0.9 + foot * Math.tan(slope) * k * 0.1;
+    const sink = inf.level ? inf.sink : inf.sink * scale + foot * Math.tan(slope) * (1 - k) * 0.9 + foot * Math.tan(slope) * k * 0.1;
     const p: Placement = { id, variant, x, y: g.y - sink, z, yaw, nx, ny, nz, scale, tint: 0.86 + rnd() * 0.26, hue: rnd() * 2 - 1, rank: rnd() };
     out.push(p);
     occ.add(x, z, foot);
