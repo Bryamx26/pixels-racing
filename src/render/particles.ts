@@ -6,6 +6,7 @@
  */
 import * as THREE from 'three';
 import { tileFbm } from './noise';
+import { FX } from './effects';
 
 /** Nature d'une particule : son mouvement et son dessin (mêmes numéros dans le shader). */
 export const enum Puff {
@@ -97,6 +98,7 @@ const VERT = /* glsl */ `
 const FRAG = /* glsl */ `
   uniform sampler2D tNoise;
   uniform vec3 uSun, uAmbient, uSunView, uFogColor;
+  uniform float uFxBacklit;
   uniform float uFog;
   uniform vec3 uBox;
   varying vec2 vUv;
@@ -134,7 +136,7 @@ const FRAG = /* glsl */ `
     // Soleil enveloppant : la lumière traverse les nuages fins.
     float wrap = vKind < 3.5 ? 0.45 : 0.1;
     float sun = max(0.0, (dot(n, uSunView) + wrap) / (1.0 + wrap));
-    float through = vKind < 3.5 ? pow(max(0.0, -uSunView.z), 4.0) * 0.5 : 0.0;
+    float through = vKind < 3.5 ? pow(max(0.0, -uSunView.z), mix(4.0, 3.0, uFxBacklit)) * mix(0.5, 1.8, uFxBacklit) : 0.0;
     vec3 col = vColor * (uSun * (sun + through) + uAmbient * (0.75 + 0.25 * n.y));
     float f = 1.0 - exp(-uFog * uFog * vDist * vDist);
     gl_FragColor = vec4(mix(col, uFogColor, f), a);
@@ -203,6 +205,7 @@ export class Particles {
         uFog: { value: 0 },
         uCar: { value: new THREE.Matrix4() },
         uBox: { value: new THREE.Vector3(2.1, 0.7, 0.92) },
+        uFxBacklit: FX.uFxBacklit,
       },
     });
     this.mesh = new THREE.Mesh(new THREE.InstancedBufferGeometry(), this.mat);

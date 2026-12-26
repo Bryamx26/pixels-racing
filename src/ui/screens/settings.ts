@@ -8,6 +8,7 @@ import { dampingTorque, frictionTorque } from '../../input/ffbEffects';
 import { DEFAULT_TUNING, FULL_NM, sensitive, softClip, type FfbTuning } from '../../input/ffbSignal';
 import { shape, TOUCH_DEFAULT } from '../../input/touch';
 import { DEFAULT_ASSISTS } from '../../physics/vehicle';
+import { applyEffects, defaultEffects, EFFECTS, setEffect } from '../../render/effects';
 import { LIGHTS } from '../../render/lightShots';
 import { $, $$, html, num } from '../dom';
 import type { Game, Screen } from '../game';
@@ -220,6 +221,15 @@ export function settingsScreen(game: Game, calibrate: () => void, tilt: () => Pr
         game.light();
       },
       text: () => LIGHTS.find((l) => l.id === s.ambiance)!.name,
+    },
+    {
+      name: 'Effets visuels',
+      rows: EFFECTS.map((e) => choice({ label: e.name, hint: e.hint, opts: YES, get: () => s.effects[e.id], set: (v) => ((s.effects[e.id] = v as boolean), setEffect(scene, e.id, v as boolean)) })),
+      reset() {
+        s.effects = defaultEffects();
+        applyEffects(scene, s.effects);
+      },
+      text: () => 'Chaque effet se coupe en pleine course. La conduite ne change pas.',
     },
     {
       name: 'Personnalisation',

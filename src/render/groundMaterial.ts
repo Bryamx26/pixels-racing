@@ -8,6 +8,7 @@ import * as THREE from 'three';
 import type { SurfaceLook } from '../physics/ground';
 import type { GroundTextures } from './textures';
 import { translucency } from './translucency';
+import { FX } from './effects';
 
 const COMMON = /* glsl */ `
   precision highp sampler2DArray;
@@ -19,6 +20,63 @@ const COMMON = /* glsl */ `
   float gRough;
   // Part de neige du pixel : la lumière s'y diffuse sous la surface (bleutée dans les ombres propres).
   float gSss = 0.0;
+  // Finesse de la neige sur une crête (congère, sastrugi) : le soleil la traverse à contre-jour.
+  float gCrest = 0.0;
+  // Interrupteurs des effets (render/effects.ts), 0 = éteint.
+  uniform float uFxSnow, uFxRuts, uFxIce, uFxGlow;
+  float sHash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+  float sNoise(vec2 p) {
+    vec2 i = floor(p), f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(sHash(i), sHash(i + vec2(1, 0)), f.x), mix(sHash(i + vec2(0, 1)), sHash(i + vec2(1, 1)), f.x), f.y);
+  }
+  float sFbm(vec2 p) {
+    float a = 0.5, s = 0.0;
+    for (int i = 0; i < 4; i++) { s += a * sNoise(p); p = mat2(1.6, 1.2, -1.2, 1.6) * p + 7.1; a *= 0.5; }
+    return s;
+  }
+  /**
+   * Neige procédurale : x = part du blanc froid (deux blancs mêlés par un fbm), yz = pente des
+   * congères (20 m) et des sastrugi (rides de vent de 2 m, couchées dans le vent), w = finesse
+   * des crêtes. Rien ne bouge la géométrie : la hauteur roulable reste celle de la physique.
+   */
+  vec4 snowDetail(vec2 p) {
+    float big = sFbm(p / 20.0);
+    float e = 0.8;
+    vec2 g = vec2(sFbm((p + vec2(e, 0.0)) / 20.0) - big, sFbm((p + vec2(0.0, e)) / 20.0) - big) / e;
+    vec2 w = vec2(0.83, 0.55), q = vec2(dot(p, w), dot(p, vec2(-w.y, w.x)));
+    float r1 = sNoise(q * vec2(0.45, 2.6)), r2 = sNoise((q + vec2(0.05, 0.0)) * vec2(0.45, 2.6));
+    float rx = sNoise((q + vec2(0.0, 0.04)) * vec2(0.45, 2.6));
+    vec2 gs = vec2(r2 - r1, rx - r1) / vec2(0.05, 0.04);
+    vec2 sast = (w * gs.x + vec2(-w.y, w.x) * gs.y) * 0.035;
+    float tint = smoothstep(0.3, 0.7, sFbm(p / 6.0 + 3.0) * 0.7 + big * 0.3);
+    gCrest = smoothstep(0.55, 0.85, big) * 0.6 + smoothstep(0.65, 0.95, r1) * 0.4;
+    // Congères : 1,5 m de creux à bosse sur 20 m (pente ~0,3 au plus raide), sastrugi en plus.
+    return vec4(tint, -(g * 1.5 * 6.0 + sast) * 0.35, gCrest);
+  }
+  /** Applique la neige procédurale à la couleur, la pente et la rugosité du pixel (part k). */
+  void snowFx(inout vec3 col, inout vec3 n, inout float rough, float k) {
+    if (uFxSnow <= 0.0 || k <= 0.01) return;
+    float kk = k * uFxSnow;
+    vec4 sd = snowDetail(vXZ);
+    col *= mix(vec3(1.0), mix(vec3(1.04, 1.02, 0.97), vec3(0.88, 0.94, 1.05), sd.x), kk);
+    n.xy += sd.yz * kk;
+    gCrest = sd.w * kk;
+    // Paillettes : quelques grains très lisses et mal orientés renvoient le soleil (effacés au loin).
+    vec2 cell = floor(vXZ * 55.0);
+    float near = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vXZ)));
+    float glint = step(0.985, sHash(cell)) * near * kk;
+    rough = mix(rough, 0.04, glint);
+    n.xy += (vec2(sHash(cell + 3.1), sHash(cell + 7.7)) - 0.5) * 1.6 * glint;
+  }
+  /** Pente (dh/dx, dh/dz) d'une hauteur h calculée dans le shader, tirée de ses dérivées écran. */
+  vec2 worldSlope(float h) {
+    vec2 dx = dFdx(vXZ), dy = dFdy(vXZ);
+    float det = dx.x * dy.y - dx.y * dy.x;
+    if (abs(det) < 1e-10) return vec2(0.0);
+    float hx = dFdx(h), hy = dFdy(h);
+    return vec2(hx * dy.y - hy * dx.y, hy * dx.x - hx * dy.x) / det;
+  }
   // Deux échelles de la même matière, mélangées selon le bruit m : la répétition disparaît.
   vec4 matter(float layer, float size, float m) {
     vec2 a = vXZ / size;
@@ -66,7 +124,7 @@ function lookUniforms(look?: SurfaceLook): Record<string, THREE.IUniform> {
 
 function patch(mat: THREE.MeshStandardMaterial, tex: GroundTextures, key: string, vertex: [string, string], head: string, body: string, extra: Record<string, THREE.IUniform> = {}): void {
   mat.onBeforeCompile = (sh) => {
-    Object.assign(sh.uniforms, extra);
+    Object.assign(sh.uniforms, extra, FX);
     sh.uniforms.tAlbedo = { value: tex.albedo };
     sh.uniforms.tSlope = { value: tex.normal };
     sh.uniforms.tMacro = { value: tex.macro };
@@ -78,7 +136,8 @@ function patch(mat: THREE.MeshStandardMaterial, tex: GroundTextures, key: string
       .replace('#include <map_fragment>', body)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = gRough;')
       .replace('#include <normal_fragment_maps>', NORMAL)
-      .replace('#include <lights_fragment_begin>', translucency('gSss', 'vec3(0.55, 0.78, 1.0)', 0.15, 0.5));
+      // Neige translucide : plus de lumière à travers les crêtes, chaude au soleil bas (render/effects.ts).
+      .replace('#include <lights_fragment_begin>', translucency('gSss * mix(0.45, 1.0 + 3.0 * gCrest, uFxGlow)', 'mix(vec3(0.55, 0.78, 1.0), vec3(1.0, 0.86, 0.7), gCrest * uFxGlow)', 0.35, 0.5));
   };
   mat.customProgramCacheKey = () => key;
 }
@@ -176,11 +235,21 @@ export function roadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE.Mes
         bump *= 1.0 - 0.7 * uWet * puddle;
         float frost = uSnow * smoothstep(0.25, 0.85, m2.g * 0.6 + m3.b * 0.3 + abs(u) / hw * 0.45);
         col = mix(col, vec3(0.78, 0.82, 0.88), frost);
+        // Glace (zones réelles de la piste) : noire et transparente au milieu, bulles et fêlures blanches.
+        float ice = uGloss * uFxIce * (1.0 - frost);
+        if (ice > 0.0) {
+          col = mix(col, col * vec3(0.55, 0.68, 0.85), ice * 0.8);
+          float fel = 1.0 - smoothstep(0.0, 0.05 + 4.0 * min(fwidth(cr), 0.1), abs(texture2D(tMacro, vXZ / 3.1 + 0.4).b - 0.08));
+          col = mix(col, vec3(0.75, 0.82, 0.9), fel * 0.55 * ice);
+          rough = mix(rough, 0.25, fel * ice);
+        }
         rough = mix(rough, 0.05, uGloss * (1.0 - frost));
+        rough = mix(rough, 0.025, ice);
         rough = mix(rough, 0.7, frost);
         gSss = frost;
+        snowFx(col, n, rough, frost);
         diffuseColor.rgb *= col * mix(0.72, 1.08, n.z);
-        gRough = clamp(rough, uWet > 0.0 || uGloss > 0.0 ? 0.04 : 0.3, 1.0);
+        gRough = clamp(rough, uWet > 0.0 || uGloss > 0.0 ? 0.02 : 0.3, 1.0);
         gSlope = vec4(n.xy + crackSlope * 0.9 / max(bump, 0.2), 0.0, bump * (1.0 - tar * 0.8));
       }
     `,
@@ -249,6 +318,7 @@ export function vergeMaterial(tex: GroundTextures): THREE.MeshStandardMaterial {
         n = mix(n, slope(4.0, 2.2), part * snowy);
         rough = mix(rough, mix(0.8, sn.a, snowy), part);
         gSss = part * snowy;
+        snowFx(col, n, rough, part * snowy);
         diffuseColor.rgb *= col * mix(0.6, 1.1, n.z) * mix(vVerge.w, 1.0, part * 0.5);
         gRough = rough;
         gSlope = vec4(n.xy, 0.0, bump);
@@ -323,13 +393,21 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
         vec4 sn = matter(4.0, 2.0, m2.b);
         vec3 nS = slope(4.0, 2.0);
         float packed = clamp(ruts * 1.2 + (m3.g - 0.5) * 0.3, 0.0, 1.0);
-        float tread = smoothstep(0.35, 0.5, abs(fract(s * 2.6 + sign(dl) * u * 0.8) - 0.5)) * packed * 0.06;
-        vec3 snowCol = sn.rgb * mix(vec3(1.0), vec3(0.8, 0.83, 0.88), packed) * (0.95 + m1.r * 0.08) * (1.0 - tread);
+        // Sculptures des pneus : pavés obliques, bien marqués quand les ornières sont allumées.
+        float lugs = smoothstep(0.35, 0.5, abs(fract(s * 2.6 + sign(dl) * u * 0.8) - 0.5));
+        float tread = lugs * packed * mix(0.06, 0.16, uFxRuts);
+        vec3 snowCol = sn.rgb * mix(vec3(1.0), vec3(0.8, 0.83, 0.88) * mix(1.0, 0.9, uFxRuts), packed) * (0.95 + m1.r * 0.08) * (1.0 - tread);
+        // Ornières tassées : 6 cm de creux, neige repoussée en bourrelet de part et d'autre.
+        float rim = exp(-pow((abs(dl) - 1.3) / 0.22, 2.0)) * (1.0 - side) * (0.55 + 0.45 * vLine.y);
+        snowCol *= 1.0 + rim * 0.06 * uFxRuts;
+        vec2 rutSlope = uFxRuts > 0.0 ? -worldSlope(-ruts * 0.06 + rim * 0.025 - lugs * packed * 0.006) * uFxRuts : vec2(0.0);
         float cover = uSnow * clamp(1.0 - packed * 0.08 + (m2.g - 0.5) * 0.25, 0.0, 1.0);
         col = mix(col, snowCol, cover);
         n = mix(n, nS * vec3(mix(1.0, 0.4, packed), mix(1.0, 0.4, packed), 1.0), cover);
-        rough = mix(rough, mix(sn.a, 0.42, packed), cover);
+        rough = mix(rough, mix(sn.a, mix(0.42, 0.3, uFxRuts), packed), cover);
+        n.xy += rutSlope * cover * 2.5;
         gSss = cover * (1.0 - 0.5 * packed);
+        snowFx(col, n, rough, cover * (1.0 - packed));
         diffuseColor.rgb *= col * mix(0.68, 1.08, n.z);
         gRough = clamp(rough, uWet > 0.0 || uSnow > 0.0 ? 0.2 : 0.55, 1.0);
         gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts) * (1.0 - 0.3 * cover));

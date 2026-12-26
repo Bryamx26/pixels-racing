@@ -5,7 +5,10 @@
 import * as THREE from 'three';
 import type { Vehicle } from '../physics/vehicle';
 import { VEHICLE_DATA } from '../vehicles/sportSedan/spec';
-import { PostPipeline, type Grade } from './post';
+import { PostPipeline, type Grade, type PostFrame, type PostSwitches } from './post';
+import { defaultEffects, type EffectFlags, type EffectId, type EffectTarget } from './effects';
+import { HdriSky } from './hdriSky';
+import { WaterMirror, type Pool } from './mirror';
 import { SkyBaker, type SkyLook } from './sky';
 import { Atmosphere, installAtmosphere } from './atmosphere';
 import { RIM } from './carLook';
@@ -89,7 +92,7 @@ export interface GraphicsOptions {
 /** Demi-largeur de la zone couverte par les ombres (m), et avance devant la voiture. */
 const SHADOW_HALF = 58, SHADOW_AHEAD = 34;
 
-export class GameScene implements SceneHooks {
+export class GameScene implements SceneHooks, EffectTarget {
   /** Points de caméra de la voiture en jeu (repère du modèle) et position de la vue pare-chocs. */
   cams: { driver: { x: number; y: number; z: number }; hood: { x: number; y: number; z: number } } = VEHICLE_DATA.cameras;
   bumperX = 2.35;
@@ -141,6 +144,21 @@ export class GameScene implements SceneHooks {
   private v1 = new THREE.Vector3();
   private v2 = new THREE.Vector3();
   private v3 = new THREE.Vector3();
+  /** État des interrupteurs (Paramètres > Effets visuels), tenu par setEffect. */
+  readonly fx: EffectFlags = defaultEffects();
+  private postOn: PostSwitches = { ao: true, volume: true, blur: true, cinema: true };
+  /** Ciel photo du couchant. */
+  readonly hdri = new HdriSky();
+  /** Miroir de la mare la plus proche. */
+  private mirror: WaterMirror;
+  /** Voitures gardées nettes par le flou de mouvement (le joueur d'abord). */
+  keepSharp: Vehicle[] = [];
+  /** Projecteurs des phares du joueur (lumière volumétrique). */
+  beams: readonly THREE.SpotLight[] = [];
+  private frame: PostFrame;
+  private lastCam = new THREE.Vector3();
+  private lastMode: CameraMode = 'chase';
+  private keepPool = Array.from({ length: 8 }, () => ({ rect: new THREE.Vector4(), z: 0, z0: 0 }));
 
   constructor(canvas: HTMLCanvasElement, options: GraphicsOptions) {
     this.options = options;
@@ -152,6 +170,7 @@ export class GameScene implements SceneHooks {
     this.camera = new THREE.PerspectiveCamera(60, 1, 0.06, 5000);
     this.sky = new SkyBaker(this.renderer);
     this.moving = new MovingProbe(this.renderer);
+    this.mirror = new WaterMirror(this.renderer);
     this.scene.fog = this.fog;
 
     this.sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -167,6 +186,13 @@ export class GameScene implements SceneHooks {
     this.contact = this.buildContact();
     this.dynamic.add(this.contact);
     this.scene.add(this.contact);
+    this.frame = {
+      dt: 0.016,
+      sun: this.sun,
+      fog: this.fog,
+      beams: [0, 1].map(() => ({ pos: new THREE.Vector3(), dir: new THREE.Vector3(), outer: 0.9, inner: 0.95, color: new THREE.Color(), on: false })),
+      keep: [],
+    };
     this.setQuality(options.quality);
     addEventListener('resize', () => this.resize());
   }
@@ -204,8 +230,12 @@ export class GameScene implements SceneHooks {
     this.sun.shadow.map?.dispose();
     this.sun.shadow.map = null;
     this.post?.dispose();
-    this.post = l.post ? new PostPipeline(this.renderer, 4, 4, l.post) : null;
+    const top = q === 'high' || q === 'ultra';
+    this.post = l.post ? new PostPipeline(this.renderer, 4, 4, { ...l.post, volume: top }) : null;
+    this.post?.setSwitches(this.postOn);
     if (this.grade) this.post?.setGrade(this.grade);
+    this.mirror.allowed = top && !!l.post;
+    if (!this.mirror.allowed) this.mirror.dispose();
     this.atmosphere.detail = q === 'high' || q === 'ultra';
     this.moving.spacing = l.probe;
     this.scale = 1;
@@ -225,6 +255,9 @@ export class GameScene implements SceneHooks {
     this.skyCube?.dispose();
     this.skyCube = cube;
     this.scene.background = cube.texture;
+    this.scene.backgroundIntensity = 1;
+    this.scene.backgroundRotation.set(0, 0, 0);
+    if (a === 'sunset' && this.fx.ciel) this.useHdri(horizon);
     this.fog.color.copy(horizon);
     this.fog.density = l.fog;
     this.sun.color.setHex(l.sunColor);
@@ -242,6 +275,60 @@ export class GameScene implements SceneHooks {
     this.post?.setGrade(l.grade);
     this.captureEnvironment();
     this.setCanopy(this.canopy);
+  }
+
+  /**
+   * Ciel photo (hdriSky.ts) à la place du ciel calculé, tourné pour que son soleil soit celui du
+   * jeu et mis à l'échelle de l'horizon calculé. Pas encore chargé : on le charge, puis on refait
+   * l'heure (si elle n'a pas changé entre-temps).
+   */
+  private useHdri(horizon: THREE.Color): void {
+    const look = this.hdri.look;
+    if (!look) {
+      if (!this.hdri.failed)
+        void this.hdri.load().then((l) => {
+          if (l && this.options.ambiance === 'sunset' && this.fx.ciel) this.setAmbiance('sunset');
+        });
+      return;
+    }
+    const d = this.sky.sunDir;
+    this.scene.background = look.texture;
+    this.scene.backgroundIntensity = (0.2126 * horizon.r + 0.7152 * horizon.g + 0.0722 * horizon.b) / Math.max(1e-6, look.horizon);
+    this.scene.backgroundRotation.set(0, look.sunAzimuth - Math.atan2(d.z, d.x), 0);
+  }
+
+  /** Interrupteur d'un effet (effects.ts) : ce qui ne tient pas dans un uniforme partagé. */
+  setEffect(id: EffectId, on: boolean): void {
+    const was = this.fx[id];
+    this.fx[id] = on;
+    const post = (k: keyof PostSwitches) => {
+      this.postOn[k] = on;
+      this.post?.setSwitches(this.postOn);
+    };
+    if (id === 'occlusion') post('ao');
+    else if (id === 'volumetrique') post('volume');
+    else if (id === 'flou') post('blur');
+    else if (id === 'etalonnage') post('cinema');
+    else if (id === 'contact') setContacts(on);
+    else if (id === 'miroir') {
+      this.mirror.enabled = on;
+      if (!on) this.mirror.dispose();
+    } else if (id === 'ombres') {
+      const type = on ? THREE.PCFSoftShadowMap : THREE.PCFShadowMap;
+      if (this.renderer.shadowMap.type !== type) {
+        this.renderer.shadowMap.type = type;
+        // Le type d'ombre est compilé dans les shaders : chaque matériau est recompilé une fois.
+        this.scene.traverse((o) => {
+          const m = (o as THREE.Mesh).material;
+          if (m) for (const x of Array.isArray(m) ? m : [m]) x.needsUpdate = true;
+        });
+      }
+    } else if (id === 'ciel' && was !== on && this.options.ambiance === 'sunset' && this.skyCube) this.setAmbiance('sunset');
+  }
+
+  /** Eaux qui peuvent servir de miroir (centre de la surface, rayon), posées par la piste. */
+  setWaters(pools: Pool[]): void {
+    this.mirror.pools = pools;
   }
 
   /** Direction vers le soleil (celle du ciel et des ombres). */
@@ -272,6 +359,8 @@ export class GameScene implements SceneHooks {
     this.scene.environment = null;
     const only = new THREE.Scene();
     only.background = this.scene.background;
+    only.backgroundIntensity = this.scene.backgroundIntensity;
+    only.backgroundRotation.copy(this.scene.backgroundRotation);
     let env = pmrem.fromScene(only, 0, 0.1, 5000);
     this.scene.environment = env.texture;
     for (const o of hidden) o.visible = false;
@@ -358,7 +447,9 @@ export class GameScene implements SceneHooks {
       if (cam.position.y < gy + 0.4) cam.position.y = gy + 0.4;
       cam.up.set(0, 1, 0);
       cam.lookAt(this.v2.set(origin.x + cx * 2.5, this.height + 0.9, origin.z + cz * 2.5));
-      cam.fov = 58;
+      // Champ de vision à la vitesse (éteint par défaut) : 58° → 63° de 180 à 230 km/h.
+      const kmh = speed * 3.6;
+      cam.fov = 58 + (this.fx.champVitesse ? 5 * THREE.MathUtils.smoothstep(kmh, 180, 230) : 0);
     }
     cam.updateProjectionMatrix();
   }
@@ -395,8 +486,39 @@ export class GameScene implements SceneHooks {
       this.envMap = null;
       this.scene.environment = env.texture;
     }
-    if (this.post) this.post.render(this.scene, this.camera);
+    this.mirror.update(this.scene, this.camera);
+    if (this.post) this.post.render(this.scene, this.camera, this.postFrame(dt));
     else this.renderer.render(this.scene, this.camera);
+  }
+
+  /** Ce que lisent la lumière volumétrique et le flou de mouvement à cette image. */
+  private postFrame(dt: number): PostFrame {
+    const f = this.frame, cam = this.camera;
+    // Coupure (changement de vue, téléportation) : pas de flou sur l'image du saut.
+    const jump = cam.position.distanceTo(this.lastCam) > 12 || this.mode !== this.lastMode;
+    this.lastCam.copy(cam.position);
+    this.lastMode = this.mode;
+    f.dt = jump ? 0 : dt;
+    for (let i = 0; i < 2; i++) {
+      const s = this.beams[i], b = f.beams[i];
+      b.on = !!s && s.intensity > 0;
+      if (!s || !b.on) continue;
+      s.getWorldPosition(b.pos);
+      s.target.getWorldPosition(b.dir).sub(b.pos).normalize();
+      b.outer = Math.cos(s.angle);
+      b.inner = Math.cos(s.angle * (1 - s.penumbra));
+      b.color.copy(s.color).multiplyScalar(s.intensity * 0.0011);
+    }
+    f.keep.length = 0;
+    const inside = this.mode === 'cockpit' || this.mode === 'hood' || this.mode === 'bumper';
+    this.keepSharp.forEach((car, i) => {
+      if (f.keep.length >= 8) return;
+      const k = this.keepPool[f.keep.length];
+      // À bord, la caisse bouge avec la caméra : tout ce qui est à moins de 3,5 m reste net.
+      if (i === 0 && inside) f.keep.push(keepAll(k, this.mode === 'bumper' ? 0.4 : 3.5));
+      else if (keepRect(car, cam, k)) f.keep.push(k);
+    });
+    return f;
   }
 
   /** Sous 50 images/s pendant 1,5 s : résolution −12 %. Remonte prudemment si tout va bien. */
@@ -415,59 +537,154 @@ export class GameScene implements SceneHooks {
   }
 }
 
+const kq = new THREE.Quaternion(), kv = new THREE.Vector3(), kc = new THREE.Vector3();
+type Keep = { rect: THREE.Vector4; z: number; z0: number };
+const keepAll = (k: Keep, z: number): Keep => (k.rect.set(-1, -1, 2, 2), (k.z = z), (k.z0 = 0), k);
+
+/**
+ * Rectangle d'une voiture à l'écran (uv) et profondeur de son point le plus éloigné : le flou de
+ * mouvement n'y touche pas. false si elle est hors champ.
+ */
+function keepRect(car: Vehicle, cam: THREE.PerspectiveCamera, k: Keep): boolean {
+  const o = car.modelOrigin();
+  kq.set(car.rot.x, car.rot.y, car.rot.z, car.rot.w);
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity, z = 0, zn = Infinity, behind = false;
+  for (let i = 0; i < 8; i++) {
+    kc.set(i & 1 ? 2.3 : -2.3, i & 2 ? 1.5 : 0.05, i & 4 ? 1.0 : -1.0).applyQuaternion(kq).add(kv.set(o.x, o.y, o.z));
+    kv.copy(kc).applyMatrix4(cam.matrixWorldInverse);
+    z = Math.max(z, -kv.z);
+    zn = Math.min(zn, -kv.z);
+    if (kv.z > -cam.near) {
+      behind = true;
+      continue;
+    }
+    kc.project(cam);
+    x0 = Math.min(x0, kc.x);
+    x1 = Math.max(x1, kc.x);
+    y0 = Math.min(y0, kc.y);
+    y1 = Math.max(y1, kc.y);
+  }
+  if (z <= 0) return false;
+  if (behind) return !!keepAll(k, z + 0.5);
+  if (x1 < -1 || x0 > 1 || y1 < -1 || y0 > 1) return false;
+  k.rect.set(x0 * 0.5 + 0.5, y0 * 0.5 + 0.5, x1 * 0.5 + 0.5, y1 * 0.5 + 0.5);
+  k.z = z + 0.5;
+  k.z0 = zn - 0.3;
+  return true;
+}
+
 function angle(a: number): number {
   return a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 }
 
 let contactTexture: THREE.CanvasTexture | null = null;
+let tyreTexture: THREE.CanvasTexture | null = null;
+/** Interrupteur des ombres de contact (Paramètres > Effets visuels). */
+let contactsOn = true;
+
+function blob(S: number, f: (u: number, v: number) => number): THREE.CanvasTexture {
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  const img = g.createImageData(S, S);
+  for (let y = 0; y < S; y++)
+    for (let x = 0; x < S; x++) img.data[(y * S + x) * 4 + 3] = 255 * Math.min(1, f(Math.abs((x / (S - 1)) * 2 - 1), Math.abs((y / (S - 1)) * 2 - 1)));
+  g.putImageData(img, 0, 0);
+  return new THREE.CanvasTexture(c);
+}
 
 /**
- * Ombre de contact : tache douce sous la caisse, là où la lumière du ciel n'entre pas, plus
- * sombre sous les quatre roues. Une par voiture (joueur et adversaires) : sans elle, une voiture
- * semble flotter dès que l'ombre du soleil tombe de côté.
+ * Ombre de contact : tache douce sous la caisse, là où la lumière du ciel n'entre pas, et une
+ * petite ombre serrée sous chaque pneu, posée au vrai point de contact de la roue (elle suit la
+ * suspension, le braquage et le relief, et s'efface quand la roue décolle). Une par voiture
+ * (joueur et adversaires) : sans elle, une voiture semble flotter dès que l'ombre du soleil tombe
+ * de côté.
  */
 export function contactShadow(): THREE.Mesh {
-  if (!contactTexture) {
-    const S = 128;
-    const c = document.createElement('canvas');
-    c.width = c.height = S;
-    const g = c.getContext('2d')!;
-    const img = g.createImageData(S, S);
-    for (let y = 0; y < S; y++)
-      for (let x = 0; x < S; x++) {
-        const u = Math.abs((x / (S - 1)) * 2 - 1), v = Math.abs((y / (S - 1)) * 2 - 1);
-        const d = Math.hypot(Math.max(0, u - 0.62) / 0.36, Math.max(0, v - 0.5) / 0.46);
-        const k = Math.max(0, 1 - d);
-        // Sous les pneus (essieux à ±1,3 m, voies à ±0,78 m), l'ombre se resserre et fonce.
-        const tyre = Math.exp(-(((u - 0.46) / 0.12) ** 2) - (((v - 0.6) / 0.15) ** 2));
-        img.data[(y * S + x) * 4 + 3] = 255 * Math.min(1, k * k * (3 - 2 * k) * 0.82 + tyre * 0.35);
-      }
-    g.putImageData(img, 0, 0);
-    contactTexture = new THREE.CanvasTexture(c);
-  }
+  contactTexture ??= blob(128, (u, v) => {
+    const d = Math.hypot(Math.max(0, u - 0.62) / 0.36, Math.max(0, v - 0.5) / 0.46);
+    const k = Math.max(0, 1 - d);
+    return k * k * (3 - 2 * k) * 0.82;
+  });
+  // Pneu : ombre allongée dans le sens de la marche, très noire au contact, qui s'ouvre vers l'avant et l'arrière.
+  tyreTexture ??= blob(64, (u, v) => {
+    const d = Math.hypot(u / 1, v / 1);
+    const k = Math.max(0, 1 - d);
+    return k * k * (3 - 2 * k) * (0.6 + 0.4 * Math.exp(-(u * u) / 0.08));
+  });
   const m = new THREE.Mesh(
     new THREE.PlaneGeometry(5.7, 2.6).rotateX(-Math.PI / 2),
     new THREE.MeshBasicMaterial({ map: contactTexture, color: 0x000000, transparent: true, opacity: 0.8, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -3, polygonOffsetUnits: -3 }),
   );
   m.name = 'OmbreContact';
   m.renderOrder = 1;
+  const tm = new THREE.MeshBasicMaterial({ map: tyreTexture, color: 0x000000, transparent: true, opacity: 0.85, depthWrite: false, fog: false, polygonOffset: true, polygonOffsetFactor: -4, polygonOffsetUnits: -4 });
+  const tg = new THREE.PlaneGeometry(0.78, 0.4).rotateX(-Math.PI / 2);
+  for (let i = 0; i < 4; i++) {
+    const t = new THREE.Mesh(tg, i ? tm.clone() : tm);
+    t.name = 'OmbreRoue';
+    t.renderOrder = 2;
+    m.add(t);
+  }
   return m;
 }
 
+/** Libère une ombre de contact (la texture partagée reste). */
+export function disposeContact(mesh: THREE.Mesh): void {
+  mesh.geometry.dispose();
+  (mesh.material as THREE.Material).dispose();
+  for (const t of mesh.children) ((t as THREE.Mesh).material as THREE.Material).dispose();
+  (mesh.children[0] as THREE.Mesh | undefined)?.geometry.dispose();
+}
+
+/** Coupe ou rallume toutes les ombres de contact (elles se recachent à la pose suivante). */
+export function setContacts(on: boolean): void {
+  contactsOn = on;
+}
+
 const cq = new THREE.Quaternion(), cf = new THREE.Vector3(), cn = new THREE.Vector3(), ct = new THREE.Vector3(), cb = new THREE.Vector3(), cm = new THREE.Matrix4();
+const cqi = new THREE.Quaternion(), wq = new THREE.Quaternion(), wp = new THREE.Vector3();
+
+/** Base posée sur le sol de normale (nx, ny, nz), axe avant (fx, fz) : écrit dans `out`. */
+function flatOn(fx: number, fz: number, nx: number, ny: number, nz: number, out: THREE.Quaternion): THREE.Quaternion {
+  cn.set(nx, ny, nz);
+  ct.set(fx, -(fx * nx + fz * nz) / ny, fz).normalize();
+  cm.makeBasis(ct, cn, cb.crossVectors(ct, cn));
+  return out.setFromRotationMatrix(cm);
+}
 
 /** Pose l'ombre de contact à plat sur le sol réel, sous la voiture ; plus pâle quand elle décolle. */
 export function placeContact(mesh: THREE.Mesh, car: Vehicle): void {
+  if (!contactsOn) {
+    mesh.visible = false;
+    return;
+  }
   const o = car.modelOrigin();
   cq.set(car.rot.x, car.rot.y, car.rot.z, car.rot.w);
   cf.set(1, 0, 0).applyQuaternion(cq);
   const l = Math.hypot(cf.x, cf.z) || 1;
-  const fx = cf.x / l, fz = cf.z / l;
   const g = car.ground.sample(o.x, o.z, o.y + 1);
-  cn.set(g.nx, g.ny, g.nz);
-  ct.set(fx, -(fx * g.nx + fz * g.nz) / g.ny, fz).normalize();
-  cm.makeBasis(ct, cn, cb.crossVectors(ct, cn));
-  mesh.quaternion.setFromRotationMatrix(cm);
+  flatOn(cf.x / l, cf.z / l, g.nx, g.ny, g.nz, mesh.quaternion);
   mesh.position.set(o.x, g.y + 0.012, o.z);
   (mesh.material as THREE.MeshBasicMaterial).opacity = 0.8 * Math.max(0, 1 - Math.max(0, o.y - g.y - 0.05) * 1.6);
+  // Une ombre par pneu, au point de contact (repère de la grande ombre : son parent).
+  cqi.copy(mesh.quaternion).invert();
+  mesh.children.forEach((t, i) => {
+    const w = car.wheels[i], c = w && car.contactOf(i);
+    const tm = (t as THREE.Mesh).material as THREE.MeshBasicMaterial;
+    if (!w || !c) {
+      t.visible = false;
+      return;
+    }
+    const gw = car.ground.sample(c.point.x, c.point.z, c.point.y + 0.5);
+    // En l'air : l'ombre pâlit sur 25 cm et disparaît.
+    const lift = w.contact ? 0 : Math.max(0, c.point.y - gw.y);
+    t.visible = lift < 0.25;
+    tm.opacity = 0.85 * (1 - lift / 0.25);
+    const fl = Math.hypot(c.f.x, c.f.z) || 1;
+    flatOn(c.f.x / fl, c.f.z / fl, gw.nx, gw.ny, gw.nz, wq);
+    t.quaternion.copy(cqi).multiply(wq);
+    wp.set(c.point.x, gw.y + 0.016, c.point.z).sub(mesh.position).applyQuaternion(cqi);
+    t.position.copy(wp);
+  });
 }

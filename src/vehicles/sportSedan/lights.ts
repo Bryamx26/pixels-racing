@@ -38,6 +38,11 @@ export class SedanLights {
     this.apply();
   }
 
+  /** Les vrais projecteurs (vides sans `realLights`), lus par la lumière volumétrique. */
+  get beams(): readonly THREE.SpotLight[] {
+    return this.spots;
+  }
+
   setHeadlights(on: boolean): void {
     this.headlights = on;
     this.apply();

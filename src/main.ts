@@ -3,6 +3,7 @@
  * Boucle : commandes → physique (1000 Hz) → retour de force, son → rendu.
  * Les écrans (src/ui/screens) agissent sur le jeu à travers l'objet `game`.
  */
+import { applyEffects } from './render/effects';
 import { SoundProbe, type Listener } from './audio/frame';
 import { Sound } from './audio/sound';
 import { keyLabel, wheelLabel } from './input/bindings';
@@ -97,6 +98,11 @@ scene.air = track.setting.air;
   if (count.neige > n * 0.4) scene.dust = [0.78, 0.83, 0.9, 0.35];
   else if (count.terre > n * 0.4) scene.dust = [0.42, 0.34, 0.24, 0.3];
 }
+// Interrupteurs des effets (Paramètres > Effets visuels), avant la première heure : le ciel photo en dépend.
+applyEffects(scene, settings.effects);
+// Les eaux du décor, candidates au miroir (surface au point posé, rayon de l'asset × échelle).
+scene.setWaters(track.environment.placements.filter((p) => p.id === 'eau' || p.id === 'mare').map((p) => ({ x: p.x, y: p.y, z: p.z, r: (p.id === 'mare' ? 3.2 : 1.1) * p.scale })));
+scene.beams = view.beams;
 scene.setAmbiance(settings.ambiance);
 const controls = new Controls();
 controls.carLockDeg = CAR.steering.lockDeg;
@@ -723,8 +729,14 @@ function drawScene(dt: number): void {
   effects.update(scene);
   if (ghost && race) poseGhost(ghost.run, Math.max(0, race.clock), ghost.puppet);
   raceView?.update(dt, scene.camera, headlights);
+  // Flou de mouvement : le joueur et les adversaires restent nets.
+  if (keepFor !== crowdCars) {
+    keepFor = crowdCars;
+    scene.keepSharp = [car, ...crowdCars.filter((c) => c !== car)];
+  }
   scene.render(dt);
 }
+let keepFor: Vehicle[] | null = null;
 
 function frame(now: number): void {
   requestAnimationFrame(frame);
