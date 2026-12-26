@@ -92,6 +92,27 @@ export const pineBarkTexture = () =>
     });
   });
 
+/** Écorce de bouleau : blanche, lenticelles horizontales sombres, plaques noires au pied. */
+export const birchBarkTexture = () =>
+  once('ecorce_bouleau', () => {
+    const S = 512;
+    const a = tileFbm(S, 4, 4, 51, 0.6), b = tileFbm(S, 32, 3, 52, 0.6), c = tileFbm(S, 10, 3, 53);
+    const h = new Float32Array(S * S);
+    for (let y = 0; y < S; y++)
+      for (let x = 0; x < S; x++) {
+        const k = y * S + x;
+        // Lenticelles : traits courts horizontaux (bruit étiré en x).
+        const len = b[(y % S) * S + ((x >> 3) % S)];
+        h[k] = 0.7 + a[k] * 0.2 - (len > 0.72 ? (len - 0.72) * 3 : 0) - (c[k] > 0.7 ? 0.35 : 0);
+      }
+    return pbr(S, h, 3, (k, v) => {
+      const l = Math.max(0, Math.min(1, v));
+      const dark = l < 0.5 ? 1 - l * 2 : 0;
+      const base = 200 + (a[k] - 0.5) * 40;
+      return [base * (1 - dark * 0.85) + 6, base * (1 - dark * 0.86) + 4, base * 0.96 * (1 - dark * 0.86)];
+    });
+  });
+
 /** Roche (granit et calcaire) : grain, taches, veines. Projection triplanaire. */
 export const rockTexture = () =>
   once('roche', () => {
@@ -488,6 +509,11 @@ export const SIGN = {
   lamp: [0, 7, 1, 8],
   /** Ruban de balisage. */
   tape: [1, 7, 8, 8],
+  /** Panneaux de contrôle : horloge (contrôle horaire), damier (arrivée), stop, zone public. */
+  control: [4, 4, 5, 5],
+  finish: [5, 4, 6, 5],
+  stop: [6, 4, 7, 5],
+  zone: [7, 4, 8, 5],
 } as const;
 
 export type SignCell = (typeof SIGN)[keyof typeof SIGN];
@@ -697,6 +723,52 @@ export const signAtlas = () =>
         g.fillRect(x + i * 32, y, 32, h);
       }
     }
+    // Panneaux de contrôle : liseré blanc, pictogramme simple, sans texte de marque.
+    const panel = (cell: SignCell, bg: string, draw: (x: number, y: number, w: number) => void) => {
+      const { x, y, w } = rect(cell);
+      g.fillStyle = '#f2f2ee';
+      g.fillRect(x, y, w, w);
+      g.fillStyle = bg;
+      g.fillRect(x + 8, y + 8, w - 16, w - 16);
+      draw(x, y, w);
+    };
+    panel(SIGN.control, '#f2c21b', (x, y, w) => {
+      g.strokeStyle = '#151515';
+      g.lineWidth = 9;
+      g.beginPath();
+      g.arc(x + w / 2, y + w / 2, w * 0.3, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(x + w / 2, y + w / 2);
+      g.lineTo(x + w / 2, y + w * 0.29);
+      g.moveTo(x + w / 2, y + w / 2);
+      g.lineTo(x + w * 0.66, y + w * 0.56);
+      g.stroke();
+    });
+    panel(SIGN.finish, '#f2f2ee', (x, y, w) => {
+      const k = (w - 16) / 6;
+      g.fillStyle = '#111';
+      for (let i = 0; i < 6; i++) for (let j = 0; j < 6; j++) if ((i + j) % 2) g.fillRect(x + 8 + i * k, y + 8 + j * k, k, k);
+    });
+    panel(SIGN.stop, '#c8161d', (x, y, w) => {
+      g.fillStyle = '#f2f2ee';
+      g.font = 'bold 40px sans-serif';
+      g.textAlign = 'center';
+      g.textBaseline = 'middle';
+      g.fillText('STOP', x + w / 2, y + w / 2 + 2);
+      g.textAlign = 'left';
+    });
+    panel(SIGN.zone, '#1f7a3a', (x, y, w) => {
+      g.fillStyle = '#f2f2ee';
+      // Trois silhouettes (zone réservée au public).
+      for (let i = 0; i < 3; i++) {
+        const cx = x + w * (0.3 + i * 0.2), cy = y + w * 0.42;
+        g.beginPath();
+        g.arc(cx, cy, w * 0.06, 0, Math.PI * 2);
+        g.fill();
+        g.fillRect(cx - w * 0.06, cy + w * 0.08, w * 0.12, w * 0.24);
+      }
+    });
     const t = new THREE.CanvasTexture(c);
     t.colorSpace = THREE.SRGBColorSpace;
     t.anisotropy = 8;

@@ -14,11 +14,12 @@
  *
  * Ce module ne dépend ni de Three.js ni du DOM : il tourne aussi dans les tests (Node).
  */
-import { Surface } from '../../physics/ground';
+import { noise2, Surface } from '../../physics/ground';
 import { Circuit, KERB_W, type Sample } from '../../track/circuit';
 import { seeded } from '../../render/noise';
 import { rulesOf, type Biome, type LineRule, type ScatterRule } from './biomes';
 import { info } from './catalogue';
+import { pickSpecies, settingFor, SPECIES, type Setting, type Species } from './ambiances';
 
 export type { Biome } from './biomes';
 
@@ -185,9 +186,54 @@ class Occupancy {
 }
 
 export interface PlaceOptions {
-  /** Nombre d'arbres visés (forêt de fond) ; par défaut 3600 en spéciale, 2200 sur circuit. */
+  /** Nombre d'arbres visés (forêt) ; par défaut celui du cadre d'ambiance. */
   trees?: number;
   seed?: number;
+  /** Cadre d'ambiance (par défaut celui de l'épreuve : ambiances.ts). */
+  setting?: Setting;
+}
+
+/**
+ * Bois et clairières : > 0 dans un bois. Massifs de la taille du cadre (`forest.patch`), part du
+ * sol boisé `forest.cover`. Même carte pour le placement, la brume et les rayons de soleil.
+ */
+export function forestMask(st: Setting): (x: number, z: number) => number {
+  const f = 1 / st.forest.patch;
+  return (x, z) => noise2(x * f + 11.3, z * f - 7.1) * 0.62 + noise2(x * f * 2.3 + 3.1, z * f * 2.3) * 0.26 + noise2(x * f * 6.1, z * f * 6.1 - 5) * 0.12 + st.forest.cover;
+}
+
+/**
+ * Dégagement de visibilité (m au-delà du bord) à l'intérieur des virages : rien de haut (arbre,
+ * buisson) ne doit cacher la sortie. Flèche de la corde de 55 m (L² / 8R), bornée à 16 m,
+ * étendue sur ±20 m autour du virage. Index : [0] côté gauche (u < 0), [1] côté droit.
+ */
+export function sightClearance(c: Circuit): [Float32Array, Float32Array] {
+  const S = c.samples, N = S.length;
+  const raw: [Float32Array, Float32Array] = [new Float32Array(N), new Float32Array(N)];
+  for (let i = 0; i < N; i++) {
+    const k = Math.abs(S[i].curv);
+    if (k < 1 / 400) continue;
+    raw[S[i].curv > 0 ? 1 : 0][i] = Math.min(16, (55 * 55 * k) / 8);
+  }
+  const out: [Float32Array, Float32Array] = [new Float32Array(N), new Float32Array(N)];
+  for (let side = 0; side < 2; side++)
+    for (let i = 0; i < N; i++) {
+      let m = 0;
+      for (let d = -10; d <= 10; d++) m = Math.max(m, raw[side][(i + d + N) % N] * (1 - Math.abs(d) / 14));
+      out[side][i] = m;
+    }
+  return out;
+}
+
+/** Puits de lumière (rayons de soleil) : clairières et trouées des bois, près de la route. */
+export interface ShaftSpot {
+  x: number;
+  y: number;
+  z: number;
+  /** Largeur et hauteur du rayon (m), intensité relative. */
+  width: number;
+  height: number;
+  power: number;
 }
 
 /** Tout le décor d'une piste. Déterministe : même piste, même décor. */
@@ -195,6 +241,9 @@ export function placeEnvironment(c: Circuit, opts: PlaceOptions = {}): Placement
   const q = new TrackQuery(c);
   const rnd = seeded(opts.seed ?? 7001);
   const occ = new Occupancy();
+  const st = opts.setting ?? settingFor(c);
+  const sight = sightClearance(c);
+  const wood = forestMask(st);
   const out: Placement[] = [];
   const S = c.samples, N = S.length;
   const biomes = S.map((s) => biomeOf(c, s));
@@ -203,13 +252,15 @@ export function placeEnvironment(c: Circuit, opts: PlaceOptions = {}): Placement
   const reserved = (x: number, z: number, d: number) => !rally && z > -45 && z < 45 && x > -330 && x < 200 && d < 46;
 
   /** Pose un objet si l'endroit convient ; renvoie la pose ou null. */
-  const put = (id: string, variant: number, x: number, z: number, yaw: number, scale: number, opt: { minBeyond?: number; free?: boolean; maxSlope?: number } = {}): Placement | null => {
+  const put = (id: string, variant: number, x: number, z: number, yaw: number, scale: number, opt: PutOptions = {}): Placement | null => {
     const inf = info(id);
     const foot = inf.radius * scale;
     const b = q.beyond(x, z);
     // Emprise au sol, et houppier ou bras au-dessus (la moitié : il peut déborder un peu sur l'accotement).
     const clear = Math.max(foot, (inf.reach ?? 0) * scale * 0.5);
     if (b.beyond < clear + (opt.minBeyond ?? 0.3)) return null;
+    // Ce qui est haut (arbres, buissons) laisse voir la sortie des virages.
+    if (opt.tall && b.sample >= 0 && b.beyond < clear + sight[b.u < 0 ? 0 : 1][b.sample]) return null;
     if (reserved(x, z, b.beyond)) return null;
     const { x0, z0, x1, z1 } = c.bounds;
     if (x < x0 + 6 || x > x1 - 6 || z < z0 + 6 || z > z1 - 6) return null;
@@ -261,8 +312,13 @@ export function placeEnvironment(c: Circuit, opts: PlaceOptions = {}): Placement
     occ.add(pr.x, pr.z, inf.radius * scale);
   }
 
-  // 2. Zones de spectateurs (spéciales) : sauts, crêtes, épingles, départ.
-  if (rally) for (const z of spectatorZones(c)) placeSpectators(c, q, z, put, rnd, lineYaw, faceRoad);
+  // 2. Zones de spectateurs (spéciales) : sauts, crêtes, épingles, départ ; décor de départ ;
+  // rubalise des zones dangereuses et postes de commissaires.
+  if (rally) {
+    startArea(c, q, put, lineYaw, faceRoad);
+    for (const z of spectatorZones(c)) placeSpectators(c, q, z, put, rnd, lineYaw, faceRoad);
+    dangerZones(c, q, put, rnd, lineYaw, faceRoad);
+  }
 
   // 3. Panneaux de danger avant les virages serrés, chevrons à l'extérieur.
   if (rally) {
@@ -341,41 +397,119 @@ export function placeEnvironment(c: Circuit, opts: PlaceOptions = {}): Placement
           for (let k = 0; k < count; k++) {
             const a = rnd() * 6.283, rr = k === 0 ? 0 : Math.sqrt(rnd()) * (r.spread ?? 2);
             const yaw = r.alongRoad ? lineYaw(s, side) + (rnd() - 0.5) * 0.3 : rnd() * 6.283;
-            put(r.id, pickVariant(r), cx + Math.cos(a) * rr, cz + Math.sin(a) * rr, yaw, scaleOf(r.id, r));
+            put(r.id, pickVariant(r), cx + Math.cos(a) * rr, cz + Math.sin(a) * rr, yaw, scaleOf(r.id, r), { tall: r.id === 'buisson' });
           }
         }
       }
   }
 
-  // 6. Forêt de fond (et sapins enneigés en altitude), en bosquets : plus dense près de la piste.
-  const trees = opts.trees ?? (rally ? 3600 : 2200);
+  // 6. Forêt : bois et clairières (forestMask), essences du cadre, troncs espacés, lisières plus
+  // basses, sous-bois près de la route ; quelques arbres épars dans les prés.
+  const F = st.forest;
+  const target = opts.trees ?? F.trees;
+  const canopy = new Occupancy();
   const { x0, z0, x1, z1 } = c.bounds;
-  for (let tries = 0, n = 0; n < trees && tries < trees * 20; tries++) {
-    const x = x0 + rnd() * (x1 - x0), z = z0 + rnd() * (z1 - z0);
+  const edgeMin = rally ? F.edge : 7;
+  /** Essence posée (asset, variante) selon le milieu : neige → résineux, souvent enneigés, aucun feuillu. */
+  const speciesAt = (biome: Biome, sp: Species): readonly [string, number] => {
+    if (biome === 'neige') {
+      // Feuillus en hiver : on les remplace par des résineux (le modèle porte ses feuilles).
+      if (SPECIES[sp][0] === 'arbre') return rnd() < 0.8 ? SPECIES.sapinNeige : SPECIES.epicea;
+      if (sp === 'epicea' || sp === 'epiceaHaut') return rnd() < 0.55 ? SPECIES.sapinNeige : SPECIES[sp];
+    } else if (sp === 'sapinNeige') return SPECIES.epicea;
+    return SPECIES[sp];
+  };
+  /** Rayon d'espacement des troncs (m) : les grands arbres prennent plus de place. */
+  const crownOf = (sp: Species, scale: number) => F.spacing * 0.5 * scale * (sp === 'chene' ? 1.35 : sp === 'jeune' || sp === 'sapinJeune' ? 0.65 : sp === 'peuplier' ? 0.7 : sp === 'pin' ? 0.9 : 1);
+  const plant = (x: number, z: number, sp: Species, scale: number, biome: Biome, spacing = true): Placement | null => {
+    const [id, variant] = speciesAt(biome, sp);
+    const r = crownOf(sp, scale);
+    if (spacing && !canopy.free(x, z, r)) return null;
+    const p = put(id, variant, x, z, rnd() * 6.283, scale, { maxSlope: 0.75, tall: true });
+    if (p) canopy.add(x, z, r);
+    return p;
+  };
+  for (let tries = 0, n = 0; n < target && tries < target * 14; tries++) {
+    let x: number, z: number;
+    if (rnd() < F.corridor) {
+      // Près de la route : là où on les voit, et de plus en plus clairsemés en s'éloignant.
+      const i = Math.floor(rnd() * N), s = S[i], side = rnd() < 0.5 ? -1 : 1;
+      const o = side * (q.edge(i, side) + edgeMin + Math.pow(rnd(), 1.35) * 140);
+      x = s.x + s.rx * o + s.tx * (rnd() - 0.5) * 2;
+      z = s.z + s.rz * o + s.tz * (rnd() - 0.5) * 2;
+    } else {
+      x = x0 + rnd() * (x1 - x0);
+      z = z0 + rnd() * (z1 - z0);
+    }
     const b = q.beyond(x, z);
-    const d = b.beyond;
-    if (d < (rally ? 2.5 : 7)) continue;
-    const grove = Math.sin(x * 0.02) * Math.cos(z * 0.025);
-    if (grove < -0.2 && rnd() < 0.75) continue;
-    if (d > 170 && rnd() < 0.45) continue;
+    if (b.beyond < edgeMin) continue;
+    const m = wood(x, z);
     const biome: Biome = b.sample >= 0 ? biomes[b.sample] : 'foret';
-    const conifer = biome === 'neige' || rnd() < rulesOf(biome).conifers + grove * 0.3;
-    const id = conifer ? 'sapin' : 'arbre';
-    const variant = conifer ? (biome === 'neige' ? (rnd() < 0.75 ? 3 : Math.floor(rnd() * 3)) : Math.floor(rnd() * 3)) : Math.floor(rnd() * 3);
-    if (put(id, variant, x, z, rnd() * 6.283, scaleOf(id), { maxSlope: 0.75 })) n++;
+    if (m <= 0) {
+      // Pré : un arbre épars de temps en temps, plutôt un grand feuillu bien étalé.
+      if (rnd() > F.open) continue;
+      if (plant(x, z, pickSpecies(st, rnd(), rnd() < 0.25), 1 + rnd() * 0.35, biome)) n++;
+      continue;
+    }
+    // Lisière (bord du bois) : arbres jeunes et bouleaux, buissons ; cœur du bois : toutes essences.
+    const edge = m < 0.07;
+    const sp: Species = edge && rnd() < 0.55 ? (rnd() < 0.5 ? 'jeune' : rnd() < 0.5 ? 'bouleau' : 'sapinJeune') : pickSpecies(st, rnd());
+    const scale = (edge ? 0.7 : 0.8) + rnd() * 0.45;
+    const p = plant(x, z, sp, scale, biome);
+    if (!p) continue;
+    n++;
+    // Sous-bois près de la route : buissons et fougères au pied, branches mortes.
+    if (b.beyond < 70 && rnd() < (edge ? 0.6 : 0.3)) {
+      const a = rnd() * 6.283, r = 1.6 + rnd() * 2.2;
+      const snowy = biome === 'neige';
+      if (edge || rnd() < 0.5) put(snowy ? 'neige' : 'buisson', snowy ? 0 : Math.floor(rnd() * 3), x + Math.cos(a) * r, z + Math.sin(a) * r, rnd() * 6.283, snowy ? 0.5 + rnd() * 0.4 : 0.7 + rnd() * 0.5, { tall: !snowy });
+      else put('herbe', snowy ? 1 : rnd() < 0.5 ? 0 : 2, x + Math.cos(a) * r, z + Math.sin(a) * r, rnd() * 6.283, 0.9 + rnd() * 0.5);
+      if (rnd() < 0.25) put('debris', biome === 'neige' || SPECIES[sp][0] === 'sapin' ? 2 : rnd() < 0.5 ? 0 : 1, x + Math.cos(a + 2) * r, z + Math.sin(a + 2) * r, rnd() * 6.283, 1);
+    }
   }
 
-  // 7. Brume : bancs dans les creux et sur les cols enneigés, jamais sur la route.
+  // Arbres remarquables : un grand arbre isolé à l'extérieur de certains virages (repère visuel).
+  if (rally)
+    for (let i = 0, last = -999; i < N; i++) {
+      const k = Math.abs(S[i].curv);
+      if (k < 1 / 70 || k < Math.abs(S[(i + N - 1) % N].curv) || k < Math.abs(S[(i + 1) % N].curv) || i - last < 50) continue;
+      last = i;
+      if (rnd() > st.specimens) continue;
+      const s = S[i], side = s.curv > 0 ? -1 : 1, o = side * (q.edge(i, side) + 5 + rnd() * 9);
+      const sp: Species = biomes[i] === 'neige' ? 'sapinNeige' : st.id === 'montagne' ? (rnd() < 0.6 ? 'pin' : 'epiceaHaut') : rnd() < 0.7 ? 'chene' : 'frene';
+      plant(s.x + s.rx * o, s.z + s.rz * o, sp, 1.2 + rnd() * 0.25, biomes[i], false);
+    }
+
+  // Haies de bocage (campagne, collines) : buissons serrés et un arbre de temps en temps, dans les prés.
+  if (st.hedges > 0)
+    for (let side = -1; side <= 1; side += 2)
+      for (let i = 0; i < N; i += 5) {
+        if (rnd() > (st.hedges * 10) / 1000) continue;
+        const len = 80 + rnd() * 170, d0 = 14 + rnd() * 30;
+        for (let k = 0, dist = 0; dist < len; k++, dist += 2.4) {
+          const j = (i + Math.round(dist / 2)) % N, s = S[j];
+          const o = side * (q.edge(j, side) + d0 + Math.sin(dist * 0.05) * 1.5);
+          const x = s.x + s.rx * o, z = s.z + s.rz * o;
+          if (wood(x, z) > 0.05 || biomes[j] === 'neige') continue;
+          if (k % 6 === 3 && rnd() < 0.55) plant(x, z, rnd() < 0.45 ? 'peuplier' : rnd() < 0.6 ? 'chene' : 'frene', 0.85 + rnd() * 0.35, biomes[j], false);
+          else put('buisson', rnd() < 0.6 ? 0 : 1, x + (rnd() - 0.5), z + (rnd() - 0.5), rnd() * 6.283, 0.95 + rnd() * 0.5, { tall: true });
+        }
+        i += Math.round(len / 2);
+      }
+
+  // 7. Brume : bancs dans les creux et sur les cols enneigés, nappes basses dans les bois ; jamais sur la route.
   if (rally)
     for (let i = 0; i < N; i += 30) {
       const s = S[i], prev = S[(i - 30 + N) % N], next = S[(i + 30) % N];
       const low = s.y < prev.y - 1.5 && s.y < next.y - 1.5;
       const cold = biomes[i] === 'neige';
-      if (!low && !cold && rnd() > 0.06) continue;
       for (const side of [-1, 1]) {
-        if (rnd() < 0.35) continue;
         const o = side * (q.edge(i, side) + 18 + rnd() * 50);
-        put('brouillard', Math.floor(rnd() * 3), s.x + s.rx * o, s.z + s.rz * o, lineYaw(s, side), scaleOf('brouillard'), { minBeyond: 10, free: false, maxSlope: 1.2 });
+        const x = s.x + s.rx * o, z = s.z + s.rz * o;
+        const inWood = wood(x, z) > 0.1;
+        const chance = (low || cold ? 0.65 : 0.04) * Math.min(1.6, st.mist) + (inWood ? 0.22 * st.mist : 0);
+        if (rnd() > chance) continue;
+        put('brouillard', inWood && rnd() < 0.6 ? 1 : Math.floor(rnd() * 3), x, z, lineYaw(s, side), scaleOf('brouillard') * (inWood ? 0.8 : 1), { minBeyond: 10, free: false, maxSlope: 1.2 });
       }
     }
   return out;
@@ -401,9 +535,107 @@ export function spectatorZones(c: Circuit): { sample: number; side: number; leng
   return zones;
 }
 
-type Put = (id: string, variant: number, x: number, z: number, yaw: number, scale: number, opt?: { minBeyond?: number; free?: boolean; maxSlope?: number }) => Placement | null;
+interface PutOptions {
+  minBeyond?: number;
+  free?: boolean;
+  maxSlope?: number;
+  /** Objet haut (arbre, buisson) : respecte le dégagement de visibilité des virages. */
+  tall?: boolean;
+}
 
-function placeSpectators(c: Circuit, q: TrackQuery, zone: { sample: number; side: number; length: number }, put: Put, rnd: () => number, lineYaw: (s: Sample, side: number) => number, faceRoad: (s: Sample, side: number) => number): void {
+type Put = (id: string, variant: number, x: number, z: number, yaw: number, scale: number, opt?: PutOptions) => Placement | null;
+type Yaw = (s: Sample, side: number) => number;
+
+/** Commissaires (variantes de l'asset spectateur, jamais tirées pour le public). */
+const MARSHAL = [8, 9];
+
+/** Ruban de balisage le long de la route, de l'échantillon i0 à i1, à `d` m au-delà du bord. */
+function tape(c: Circuit, q: TrackQuery, put: Put, lineYaw: Yaw, i0: number, i1: number, side: number, d: number, variant: number): number {
+  const S = c.samples, N = S.length;
+  let n = 0;
+  // Un élément = 4 m (2 échantillons), posé au milieu de son tronçon.
+  for (let k = i0; k < i1; k += 2) {
+    const j = ((k % N) + N) % N, s = S[j], o = side * (q.edge(j, side) + d);
+    if (put('rubalise', variant, s.x + s.rx * o + s.tx, s.z + s.rz * o + s.tz, lineYaw(s, side), 1, { minBeyond: 0.1, free: false })) n++;
+  }
+  return n;
+}
+
+/**
+ * Départ d'une spéciale : drapeaux plume des deux côtés de la ligne, panneau jaune de contrôle
+ * horaire avant, damier d'arrivée sur la ligne, stop après ; le portique est dessiné par trackView.
+ * Rien sur la chaussée : la grille de départ reste libre.
+ */
+function startArea(c: Circuit, q: TrackQuery, put: Put, lineYaw: Yaw, faceRoad: Yaw): void {
+  const S = c.samples, N = S.length;
+  const at = (k: number) => ((k % N) + N) % N;
+  const pose = (k: number, side: number, d: number) => {
+    const i = at(k), s = S[i], o = side * (q.edge(i, side) + d);
+    return { s, x: s.x + s.rx * o, z: s.z + s.rz * o };
+  };
+  for (let k = -24, f = 0; k <= 24; k += 3, f++)
+    for (const side of [-1, 1]) {
+      const p = pose(k, side, 3.4);
+      put('drapeau', f % 3, p.x, p.z, faceRoad(p.s, side), 1, { minBeyond: 1.5 });
+    }
+  // Panneaux face aux voitures qui arrivent (avant de la planche vers −t).
+  const face = (s: Sample) => Math.atan2(-s.tx, -s.tz);
+  const ctl = pose(-32, 1, 1.6);
+  put('controle', 0, ctl.x, ctl.z, face(ctl.s), 1, { minBeyond: 0.4 });
+  const fin = pose(-1, -1, 1.6);
+  put('controle', 1, fin.x, fin.z, face(fin.s), 1, { minBeyond: 0.4 });
+  const stop = pose(70, 1, 1.6);
+  put('controle', 2, stop.x, stop.z, face(stop.s), 1, { minBeyond: 0.4 });
+  // Rubalise de part et d'autre de la zone de départ, derrière les drapeaux.
+  for (const side of [-1, 1]) tape(c, q, put, lineYaw, -30, 30, side, 4.6, 0);
+}
+
+/**
+ * Zones dangereuses : rubalise « zone interdite » à l'extérieur des virages serrés et après les
+ * sauts ; postes de commissaires (un ou deux, tournés vers la route) tous les 800 m environ.
+ */
+function dangerZones(c: Circuit, q: TrackQuery, put: Put, rnd: () => number, lineYaw: Yaw, faceRoad: Yaw): void {
+  const S = c.samples, N = S.length;
+  for (let i = 0, last = -999; i < N; i++) {
+    const k = Math.abs(S[i].curv);
+    if (k < 1 / 38 || i - last < 40 || k < Math.abs(S[(i + 1) % N].curv)) continue;
+    last = i;
+    tape(c, q, put, lineYaw, i - 10, i + 14, S[i].curv > 0 ? -1 : 1, 3.2, 2);
+  }
+  for (const f of c.data.features ?? []) {
+    if (f.kind !== 'jump') continue;
+    const i = Math.round((c.posS(f.at) / c.length) * N) % N;
+    for (const side of [-1, 1]) tape(c, q, put, lineYaw, i + 4, i + 26, side, 3, 2);
+  }
+  for (let i = 160; i < N - 120; i += 380 + Math.floor(rnd() * 120)) {
+    const side = rnd() < 0.5 ? -1 : 1, s = S[i];
+    for (let m = 0; m < 1 + (rnd() < 0.5 ? 1 : 0); m++) {
+      const o = side * (q.edge(i, side) + 3.2 + m * 1.2);
+      put('spectateur', MARSHAL[m % 2], s.x + s.rx * o + s.tx * m * 1.3, s.z + s.rz * o + s.tz * m * 1.3, faceRoad(s, side) + (rnd() - 0.5) * 0.6, 1, { minBeyond: 2.4 });
+    }
+    const o = side * (q.edge(i, side) + 5.5);
+    put('caisse', 0, s.x + s.rx * o + s.tx * 2, s.z + s.rz * o + s.tz * 2, rnd() * 6.28, 0.8);
+  }
+}
+
+/** Rayons de soleil : dans les bois et à leurs lisières, de 4 à 40 m du bord, tous les ~16 m. */
+export function lightShaftSpots(c: Circuit, st: Setting = settingFor(c), seed = 91): ShaftSpot[] {
+  if (st.shafts <= 0) return [];
+  const q = new TrackQuery(c), wood = forestMask(st), rnd = seeded(seed);
+  const S = c.samples, N = S.length, out: ShaftSpot[] = [];
+  for (let i = 0; i < N; i += 8)
+    for (const side of [-1, 1]) {
+      if (rnd() > 0.55 * st.shafts) continue;
+      const s = S[i], o = side * (q.edge(i, side) + 4 + rnd() * 36);
+      const x = s.x + s.rx * o, z = s.z + s.rz * o;
+      const m = wood(x, z);
+      if (m < 0.02 || q.beyond(x, z).beyond < 3) continue;
+      out.push({ x, y: q.heightAt(x, z).y, z, width: 1.4 + rnd() * 2.6, height: 10 + rnd() * 9, power: (0.5 + rnd() * 0.5) * Math.min(1, 0.4 + m * 2) });
+    }
+  return out;
+}
+
+function placeSpectators(c: Circuit, q: TrackQuery, zone: { sample: number; side: number; length: number }, put: Put, rnd: () => number, lineYaw: Yaw, faceRoad: Yaw): void {
   const S = c.samples, N = S.length, side = zone.side;
   const half = Math.round(zone.length / 4);
   const at = (k: number) => S[(zone.sample + k + N) % N];
@@ -411,11 +643,19 @@ function placeSpectators(c: Circuit, q: TrackQuery, zone: { sample: number; side
     const s = at(k), o = side * (q.edge((zone.sample + k + N) % N, side) + d);
     return { s, x: s.x + s.rx * o, z: s.z + s.rz * o };
   };
-  // Barrières plastiques en première ligne (le public reste derrière).
+  // Barrières plastiques en première ligne, rubalise juste derrière (le public reste au-delà).
   for (let k = -half; k <= half; k += 1) {
     const p = lateral(k, 1.6);
     put('barriere', 2, p.x, p.z, lineYaw(p.s, side), 1, { minBeyond: 0.5 });
   }
+  tape(c, q, put, lineYaw, zone.sample - half - 3, zone.sample + half + 3, side, 2.5, 0);
+  // Un commissaire à chaque bout de la zone, et le panneau « zone public ».
+  for (const [k, v] of [[-half - 4, 8], [half + 4, 9]]) {
+    const p = lateral(k, 2.6);
+    put('spectateur', v, p.x, p.z, faceRoad(p.s, side) + (rnd() - 0.5) * 0.5, 1, { minBeyond: 2.4 });
+  }
+  const sign = lateral(-half - 7, 3);
+  put('controle', 3, sign.x, sign.z, faceRoad(sign.s, side), 0.8, { minBeyond: 1 });
   // Public : petits groupes de 2 à 6, de 3 à 10 m derrière les barrières, tournés vers la route.
   for (let g = 0; g < Math.max(3, zone.length / 8); g++) {
     const k = Math.round((rnd() - 0.5) * 2 * half), n = 2 + Math.floor(rnd() * 5);

@@ -13,8 +13,10 @@ import { panneau } from './infrastructure/panneau/asset';
 import { poteau } from './infrastructure/poteau/asset';
 import { botteDePaille } from './rallye/botte_de_paille/asset';
 import { caisse } from './rallye/caisse/asset';
+import { controle } from './rallye/controle/asset';
 import { drapeau } from './rallye/drapeau/asset';
 import { pneu } from './rallye/pneu/asset';
+import { rubalise } from './rallye/rubalise/asset';
 import { signalisation } from './rallye/signalisation/asset';
 import { spectateur } from './rallye/spectateur/asset';
 import { neige } from './terrain/neige/asset';
@@ -26,7 +28,7 @@ import { buisson } from './vegetation/buisson/asset';
 import { herbe } from './vegetation/herbe/asset';
 import { sapin } from './vegetation/sapin/asset';
 
-export const ASSETS: Record<string, AssetDef> = Object.fromEntries([arbre, sapin, buisson, herbe, rocher, pierre, terre, neige, barriere, panneau, poteau, cloture, lampadaire, spectateur, botteDePaille, pneu, signalisation, drapeau, caisse, brouillard, particules, debris].map((a) => [a.info.id, a]));
+export const ASSETS: Record<string, AssetDef> = Object.fromEntries([arbre, sapin, buisson, herbe, rocher, pierre, terre, neige, barriere, panneau, poteau, cloture, lampadaire, spectateur, botteDePaille, pneu, signalisation, drapeau, caisse, rubalise, controle, brouillard, particules, debris].map((a) => [a.info.id, a]));
 
 export const ASSET_IDS = Object.keys(ASSETS);
 
