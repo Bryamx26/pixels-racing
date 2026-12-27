@@ -54,7 +54,30 @@ const COMMON = /* glsl */ `
     // Congères : 1,5 m de creux à bosse sur 20 m (pente ~0,3 au plus raide), sastrugi en plus.
     return vec4(tint, -(g * 1.5 * 6.0 + sast) * 0.35, gCrest);
   }
+  /**
+   * Neige bosselée (image de référence de bryam) : poudreuse soufflée en coussins de 0,5 à 4 m,
+   * sommets ronds et creux pincés, qui prennent la lumière rasante. Pente en x, y ; z = creux (0..1).
+   */
+  // Chaque échelle s'efface quand le pixel devient trop gros pour elle (fw : taille du pixel au sol).
+  vec3 pillowW;
+  float pillow(vec2 p) {
+    float a = abs(sNoise(p / 3.8) * 2.0 - 1.0), b = abs(sNoise(p / 1.2 + 5.3) * 2.0 - 1.0), c = abs(sNoise(p / 0.55 + 2.1) * 2.0 - 1.0);
+    // Creux adoucis (pas de pli net) : la neige soufflée s'arrondit partout.
+    a = sqrt(a * a + 0.02);
+    b = sqrt(b * b + 0.02);
+    c = sqrt(c * c + 0.02);
+    return a * 0.5 * pillowW.x + b * 0.32 * pillowW.y + c * 0.12 * pillowW.z;
+  }
+  vec3 snowLumps(vec2 p, float fw) {
+    pillowW = 1.0 - smoothstep(vec3(0.35, 0.1, 0.05), vec3(1.4, 0.4, 0.18), vec3(fw));
+    float h = pillow(p), e = 0.05;
+    vec2 g = vec2(pillow(p + vec2(e, 0.0)) - h, pillow(p + vec2(0.0, e)) - h) / e;
+    float top = pillowW.x * 0.5 + pillowW.y * 0.32 + pillowW.z * 0.12 + 1e-3;
+    // Coussins d'environ 60 cm de creux à bosse.
+    return vec3(-g * 2.2, (1.0 - smoothstep(0.2, 0.7, h / top)) * max(pillowW.x, pillowW.y));
+  }
   /** Applique la neige procédurale à la couleur, la pente et la rugosité du pixel (part k). */
+  float uLumps = 1.0;
   void snowFx(inout vec3 col, inout vec3 n, inout float rough, float k) {
     if (uFxSnow <= 0.0 || k <= 0.01) return;
     float kk = k * uFxSnow;
@@ -62,6 +85,15 @@ const COMMON = /* glsl */ `
     col *= mix(vec3(1.0), mix(vec3(1.04, 1.02, 0.97), vec3(0.88, 0.94, 1.05), sd.x), kk);
     n.xy += sd.yz * kk;
     gCrest = sd.w * kk;
+    // Coussins : effacés quand un pixel couvre plus de 6 cm (au loin ils scintilleraient).
+    float fw = max(abs(dFdx(vXZ)).x + abs(dFdx(vXZ)).y, abs(dFdy(vXZ)).x + abs(dFdy(vXZ)).y);
+    float lk = kk * (1.0 - smoothstep(0.6, 1.6, fw)) * uLumps;
+    if (lk > 0.01) {
+      vec3 lp = snowLumps(vXZ, fw);
+      n.xy += lp.xy * lk;
+      // Creux : la lumière du ciel y entre moins, ils bleuissent.
+      col *= mix(vec3(1.0), vec3(0.76, 0.83, 0.95), lp.z * lk);
+    }
     // Paillettes : quelques grains très lisses et mal orientés renvoient le soleil (effacés au loin).
     vec2 cell = floor(vXZ * 55.0);
     float near = 1.0 - smoothstep(0.004, 0.02, length(fwidth(vXZ)));
@@ -396,18 +428,30 @@ export function dirtRoadMaterial(tex: GroundTextures, look?: SurfaceLook): THREE
         // Sculptures des pneus : pavés obliques, bien marqués quand les ornières sont allumées.
         float lugs = smoothstep(0.35, 0.5, abs(fract(s * 2.6 + sign(dl) * u * 0.8) - 0.5));
         float tread = lugs * packed * mix(0.06, 0.16, uFxRuts);
-        vec3 snowCol = sn.rgb * mix(vec3(1.0), vec3(0.8, 0.83, 0.88) * mix(1.0, 0.9, uFxRuts), packed) * (0.95 + m1.r * 0.08) * (1.0 - tread);
+        vec3 snowCol = sn.rgb * mix(vec3(1.0), vec3(0.78, 0.82, 0.89) * mix(1.0, 0.8, uFxRuts), packed) * (0.95 + m1.r * 0.08) * (1.0 - tread);
         // Ornières tassées : 6 cm de creux, neige repoussée en bourrelet de part et d'autre.
         float rim = exp(-pow((abs(dl) - 1.3) / 0.22, 2.0)) * (1.0 - side) * (0.55 + 0.45 * vLine.y);
         snowCol *= 1.0 + rim * 0.06 * uFxRuts;
-        vec2 rutSlope = uFxRuts > 0.0 ? -worldSlope(-ruts * 0.06 + rim * 0.025 - lugs * packed * 0.006) * uFxRuts : vec2(0.0);
+        // Référence : traces creusées et lustrées, striées dans le sens de la marche ; entre elles, une
+        // bande de poudreuse plus haute ; quelques mottes arrachées par les pneus sur le tassé.
+        float hump = exp(-pow(dl / 0.42, 2.0)) * (1.0 - side) * (0.55 + 0.45 * vLine.y);
+        float streak = sNoise(vec2(dl * 22.0, s * 0.06)) * 0.6 + sNoise(vec2(dl * 55.0, s * 0.11)) * 0.4;
+        vec2 cc = vec2(u, s) * vec2(2.6, 1.6);
+        vec2 cf = fract(cc) - 0.5 + (vec2(sHash(floor(cc) + 1.3), sHash(floor(cc) + 4.1)) - 0.5) * 0.5;
+        float clod = step(0.9, sHash(floor(cc))) * smoothstep(0.32, 0.05, length(cf * vec2(1.0, 1.4))) * packed * uFxRuts;
+        snowCol *= 1.0 - packed * (streak - 0.45) * 0.4 * uFxRuts;
+        snowCol = mix(snowCol, sn.rgb * 1.06, clod * 0.8);
+        float rutH = -ruts * 0.14 + rim * 0.06 + hump * 0.06 - lugs * packed * 0.006 - packed * streak * 0.006 + clod * 0.04;
+        vec2 rutSlope = uFxRuts > 0.0 ? -worldSlope(rutH) * uFxRuts : vec2(0.0);
         float cover = uSnow * clamp(1.0 - packed * 0.08 + (m2.g - 0.5) * 0.25, 0.0, 1.0);
         col = mix(col, snowCol, cover);
         n = mix(n, nS * vec3(mix(1.0, 0.4, packed), mix(1.0, 0.4, packed), 1.0), cover);
         rough = mix(rough, mix(sn.a, mix(0.42, 0.3, uFxRuts), packed), cover);
         n.xy += rutSlope * cover * 2.5;
         gSss = cover * (1.0 - 0.5 * packed);
-        snowFx(col, n, rough, cover * (1.0 - packed));
+        // Neige rejetée en tas sur les bords de la chaussée (la lame et les roues l'y poussent).
+        uLumps = mix(0.8, 1.6, edge);
+        snowFx(col, n, rough, cover * (1.0 - packed) * mix(1.0, 1.25, hump));
         diffuseColor.rgb *= col * mix(0.68, 1.08, n.z);
         gRough = clamp(rough, uWet > 0.0 || uSnow > 0.0 ? 0.2 : 0.55, 1.0);
         gSlope = vec4(n.xy, 0.0, mix(1.0, 0.55, ruts) * (1.0 - 0.3 * cover));
