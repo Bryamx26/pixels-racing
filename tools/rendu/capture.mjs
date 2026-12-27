@@ -91,7 +91,7 @@ try {
           c.updateMatrixWorld();
         }
         track.tufts.update(i);
-        track.environment.update(scene.camera);
+        track.environment.update(scene.camera, undefined, scene.shadowVolume);
         track.live.update(1 / 60, scene.camera, scene, [car]);
         effects.update(scene);
         r.info.reset();

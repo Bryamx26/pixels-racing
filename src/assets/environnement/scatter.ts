@@ -11,6 +11,14 @@
  *
  * Matrices et teintes sont calculées une fois par case et partagées par ses niveaux. Les cases
  * sont construites de la plus proche à la plus lointaine, quelques millisecondes par image.
+ *
+ * Tri côté processeur (pack) : le shader écarte une instance hors de sa plage, mais la carte
+ * graphique passe quand même sur chacun de ses sommets ; en jeu, 80 % des triangles envoyés
+ * l'étaient pour rien. Chaque lot ne garde donc dans son tampon que les instances proches de sa
+ * plage (marge PACK_MARGIN, assez pour la prise de vue des reflets au-dessus de la voiture) et,
+ * s'il porte l'ombre, celles qui peuvent tomber dans la zone d'ombre du soleil. Le tri est refait
+ * quand la caméra a bougé de PACK_STEP ; un lot vide n'est pas dessiné du tout. L'image ne change
+ * pas : le shader fait toujours le tri exact.
  */
 import * as THREE from 'three';
 import { info } from './catalogue';
@@ -27,7 +35,31 @@ interface Batch {
   list: Placement[];
   /** Un lot par niveau de détail proche (le dernier niveau est dans `far`). */
   meshes: THREE.InstancedMesh[];
+  /** Matrices et teintes de toutes les instances gardées, partagées par les niveaux. */
+  src: Source | null;
 }
+
+/** Toutes les instances d'un lot ; le tampon du maillage n'en garde que la part utile. */
+interface Source {
+  matrix: Float32Array;
+  color: Float32Array;
+  /** Rayon de l'objet (sphère de la géométrie × échelle de l'instance), pour la zone d'ombre. */
+  radius: Float32Array;
+  n: number;
+}
+
+/** Zone où une ombre du soleil peut tomber : cylindre autour de l'axe de la caméra d'ombre. */
+export interface ShadowVolume {
+  /** Position de la lumière et direction vers la scène (unitaire). */
+  origin: THREE.Vector3;
+  dir: THREE.Vector3;
+  /** Rayon du cylindre (m) et portée le long de l'axe (m). */
+  radius: number;
+  far: number;
+}
+
+/** Marge du tri (m) et distance de caméra qui le fait refaire (m). */
+const PACK_MARGIN = 14, PACK_STEP = 4;
 
 interface Cell {
   x0: number;
@@ -60,6 +92,26 @@ function fill(im: THREE.InstancedMesh, list: Placement[]): void {
   });
 }
 
+/** Remplit le lot avec toutes ses instances et en garde une copie (la source des tris). */
+function source(im: THREE.InstancedMesh, list: Placement[]): Source {
+  fill(im, list);
+  const g = im.geometry;
+  if (!g.boundingSphere) g.computeBoundingSphere();
+  const r0 = g.boundingSphere!.radius + g.boundingSphere!.center.length();
+  return {
+    matrix: (im.instanceMatrix.array as Float32Array).slice(),
+    color: (im.instanceColor!.array as Float32Array).slice(),
+    radius: Float32Array.from(list, (p) => r0 * p.scale),
+    n: list.length,
+  };
+}
+
+/** Un autre niveau du même lot : mêmes instances, tampon à lui (il est trié pour sa plage). */
+function load(im: THREE.InstancedMesh, src: Source): void {
+  (im.instanceMatrix.array as Float32Array).set(src.matrix);
+  im.instanceColor = new THREE.InstancedBufferAttribute(src.color.slice(), 3);
+}
+
 /** Matériau(x) du modèle, copiés pour la plage de distance du lot. */
 function ranged(material: THREE.Material | THREE.Material[], range: THREE.Vector3): THREE.Material | THREE.Material[] {
   return Array.isArray(material) ? material.map((m) => rangedMaterial(m, range)) : rangedMaterial(material, range);
@@ -72,7 +124,11 @@ export class EnvironmentLayer {
   readonly group = new THREE.Group();
   private cells: Cell[] = [];
   /** Silhouettes lointaines : un lot par (asset, variante) pour toute la carte. */
-  private far: { info: AssetInfo; variant: number; list: Placement[]; mesh: THREE.InstancedMesh | null }[] = [];
+  private far: { info: AssetInfo; variant: number; list: Placement[]; mesh: THREE.InstancedMesh | null; src: Source | null }[] = [];
+  /** Lots triés : leur source, et où la caméra était au dernier tri (NaN = à refaire). */
+  private packed = new Map<THREE.InstancedMesh, { src: Source; range: THREE.Vector3; at: THREE.Vector3 }>();
+  private shadow: ShadowVolume | null = null;
+  private shadowDir = new THREE.Vector3();
   private quality: DecorQuality = { density: 1, distance: 1 };
   private cam = new THREE.Vector3();
   /** Plages de distance par (asset, niveau), recalculées quand la qualité change. */
@@ -101,7 +157,7 @@ export class EnvironmentLayer {
       for (const p of list) {
         const key = `${p.id}:${p.variant}`;
         let b = batches.get(key);
-        if (!b) batches.set(key, (b = { info: info(p.id), variant: p.variant, list: [], meshes: [] }));
+        if (!b) batches.set(key, (b = { info: info(p.id), variant: p.variant, list: [], meshes: [], src: null }));
         b.list.push(p);
         y0 = Math.min(y0, p.y);
         y1 = Math.max(y1, p.y);
@@ -109,7 +165,7 @@ export class EnvironmentLayer {
       }
       this.cells.push({ x0: i * CELL, z0: j * CELL, y0, y1, reach, batches: [...batches.values()], built: false });
     }
-    for (const list of byAsset.values()) this.far.push({ info: info(list[0].id), variant: list[0].variant, list, mesh: null });
+    for (const list of byAsset.values()) this.far.push({ info: info(list[0].id), variant: list[0].variant, list, mesh: null, src: null });
     this.stats.cells = this.cells.length;
     this.setRanges();
     void lib.preload();
@@ -138,14 +194,17 @@ export class EnvironmentLayer {
     const rebuild = q.density !== this.quality.density;
     this.quality = { ...q };
     this.setRanges();
+    this.repack();
     if (!rebuild) return;
     for (const c of this.cells) this.clear(c);
     for (const f of this.far) {
       if (f.mesh) {
         this.group.remove(f.mesh);
         f.mesh.dispose();
+        this.packed.delete(f.mesh);
       }
       f.mesh = null;
+      f.src = null;
     }
   }
 
@@ -154,8 +213,10 @@ export class EnvironmentLayer {
       for (const m of b.meshes) {
         this.group.remove(m);
         m.dispose();
+        this.packed.delete(m);
       }
       b.meshes = [];
+      b.src = null;
     }
     c.built = false;
   }
@@ -180,13 +241,11 @@ export class EnvironmentLayer {
       for (let l = 0; l < b.info.lods.length; l++) {
         const model = this.lib.model(b.info.id, b.variant, l);
         const im = new THREE.InstancedMesh(model.geometry, ranged(model.material, this.range(b.info, l)), keep.length);
-        if (l === 0) fill(im, keep);
-        else {
-          // Mêmes matrices et teintes que le niveau 0 (un seul envoi à la carte graphique).
-          im.instanceMatrix = b.meshes[0].instanceMatrix;
-          im.instanceColor = b.meshes[0].instanceColor;
-        }
+        // Toutes les instances d'abord (sphère englobante du lot entier), puis le tri à la volée.
+        if (l === 0) b.src = source(im, keep);
+        else load(im, b.src!);
         this.finishMesh(im, b.info, l);
+        this.track(im, b.src!, this.range(b.info, l));
         b.meshes.push(im);
       }
     }
@@ -213,24 +272,96 @@ export class EnvironmentLayer {
     if (!keep.length) return;
     const model = this.lib.model(f.info.id, f.variant, lod);
     const im = new THREE.InstancedMesh(model.geometry, ranged(model.material, this.range(f.info, lod)), keep.length);
-    fill(im, keep);
+    f.src = source(im, keep);
     this.finishMesh(im, f.info, lod);
-    // Toute la carte : la sphère englobe tout, le tri par distance se fait dans le shader.
+    // Toute la carte : la sphère englobe tout, le tri par distance se fait ici et dans le shader.
     im.frustumCulled = false;
+    this.track(im, f.src, this.range(f.info, lod));
     f.mesh = im;
   }
 
+  private track(im: THREE.InstancedMesh, src: Source, range: THREE.Vector3): void {
+    this.packed.set(im, { src, range, at: new THREE.Vector3(NaN, NaN, NaN) });
+  }
+
+  /** Les tris sont à refaire (plages, densité ou soleil changés). */
+  private repack(): void {
+    for (const p of this.packed.values()) p.at.set(NaN, NaN, NaN);
+  }
+
+  /**
+   * Garde dans le tampon du lot les instances utiles depuis la caméra : celles qui peuvent tomber
+   * dans la plage du lot, et, s'il porte l'ombre, celles qui peuvent ombrer la zone du soleil.
+   * Renvoie le nombre gardé ; refait seulement si la caméra a assez bougé.
+   */
+  private pack(im: THREE.InstancedMesh): number {
+    const p = this.packed.get(im);
+    if (!p) return im.count;
+    const cam = this.cam;
+    if (p.at.distanceToSquared(cam) < PACK_STEP * PACK_STEP) return im.count;
+    p.at.copy(cam);
+    const { src, range } = p;
+    const sh = im.castShadow ? this.shadow : null;
+    const lo = Math.max(0, range.x - PACK_MARGIN), hi = range.y + PACK_MARGIN;
+    const lo2 = lo * lo, hi2 = hi * hi;
+    const M = src.matrix, C = src.color, R = src.radius;
+    const dm = im.instanceMatrix.array as Float32Array, dc = im.instanceColor!.array as Float32Array;
+    let k = 0;
+    for (let i = 0; i < src.n; i++) {
+      const x = M[i * 16 + 12], y = M[i * 16 + 13], z = M[i * 16 + 14];
+      const dx = x - cam.x, dy = y - cam.y, dz = z - cam.z, d2 = dx * dx + dy * dy + dz * dz;
+      // Sans zone d'ombre connue, un lot qui porte l'ombre garde tout (comme avant le tri).
+      let keep = (d2 >= lo2 && d2 < hi2) || (im.castShadow && !sh);
+      if (!keep && sh) {
+        // Distance à l'axe de la lumière (cylindre de la caméra d'ombre, élargi de la marge).
+        const ox = x - sh.origin.x, oy = y - sh.origin.y, oz = z - sh.origin.z;
+        const t = ox * sh.dir.x + oy * sh.dir.y + oz * sh.dir.z, r = R[i] + PACK_MARGIN;
+        const ax = ox - sh.dir.x * t, ay = oy - sh.dir.y * t, az = oz - sh.dir.z * t;
+        keep = t > -r && t < sh.far + r && ax * ax + ay * ay + az * az < (sh.radius + r) ** 2;
+      }
+      if (!keep) continue;
+      if (k !== i) {
+        dm.set(M.subarray(i * 16, i * 16 + 16), k * 16);
+        dc.set(C.subarray(i * 3, i * 3 + 3), k * 3);
+      }
+      k++;
+    }
+    im.count = k;
+    if (k) {
+      im.instanceMatrix.clearUpdateRanges();
+      im.instanceMatrix.addUpdateRange(0, k * 16);
+      im.instanceMatrix.needsUpdate = true;
+      im.instanceColor!.clearUpdateRanges();
+      im.instanceColor!.addUpdateRange(0, k * 3);
+      im.instanceColor!.needsUpdate = true;
+    }
+    return k;
+  }
+
   /** À chaque image : lots visibles, et quelques cases de plus si besoin. */
-  update(camera: THREE.Camera, budgetMs = 2.5): void {
+  update(camera: THREE.Camera, budgetMs = 2.5, shadow: ShadowVolume | null = null): void {
     if (!this.lib.ready) return;
     camera.getWorldPosition(this.cam);
+    // Zone d'ombre : un autre soleil (heure changée) refait tous les tris.
+    if (shadow && this.shadowDir.dot(shadow.dir) < 0.99999) {
+      this.shadowDir.copy(shadow.dir);
+      this.repack();
+    }
+    this.shadow = shadow;
     const k = this.quality.distance;
-    const t0 = performance.now();
+    // Le budget ne compte que les constructions (les tris ont leur propre coût, petit et régulier).
+    let spent = 0;
+    const timed = (f: () => void) => {
+      const t = performance.now();
+      f();
+      spent += performance.now() - t;
+    };
     let built = 0, near = 0, farN = 0, draws = 0, instances = 0;
     for (const f of this.far) {
-      if (!f.mesh && performance.now() - t0 < budgetMs) this.buildFar(f);
+      if (!f.mesh && spent < budgetMs) timed(() => this.buildFar(f));
       if (f.mesh) {
-        f.mesh.visible = true;
+        f.mesh.visible = this.pack(f.mesh) > 0;
+        if (!f.mesh.visible) continue;
         farN++;
         draws++;
         instances += f.mesh.count;
@@ -247,7 +378,8 @@ export class EnvironmentLayer {
       for (const b of c.batches)
         b.meshes.forEach((m, l) => {
           const r = this.range(b.info, l);
-          m.visible = d0 < r.y && d1 >= r.x;
+          // Case dans la plage (avec la marge des reflets), puis au moins une instance utile.
+          m.visible = d0 < r.y + PACK_MARGIN && d1 >= r.x - PACK_MARGIN && this.pack(m) > 0;
           if (m.visible) {
             near++;
             draws++;
@@ -257,8 +389,8 @@ export class EnvironmentLayer {
     }
     todo.sort((a, b) => a[0] - b[0]);
     for (const [, c] of todo) {
-      if (performance.now() - t0 > budgetMs && built > 0) break;
-      this.build(c);
+      if (spent > budgetMs && built > 0) break;
+      timed(() => this.build(c));
       built++;
     }
     Object.assign(this.stats, { built, nearBatches: near, farBatches: farN, drawCalls: draws, instances });
