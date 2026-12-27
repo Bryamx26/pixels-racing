@@ -104,6 +104,14 @@ applyEffects(scene, settings.effects);
 scene.setWaters(track.environment.placements.filter((p) => p.id === 'eau' || p.id === 'mare').map((p) => ({ x: p.x, y: p.y, z: p.z, r: (p.id === 'mare' ? 3.2 : 1.1) * p.scale })));
 scene.beams = view.beams;
 scene.setAmbiance(settings.ambiance);
+{
+  // Préparation : un exemplaire de chaque objet du décor, dessiné une fois avec la scène, fait
+  // compiler tous les shaders maintenant plutôt qu'en course (sur téléphone, un shader neuf
+  // bloque l'image plusieurs dixièmes de seconde).
+  const warm = track.environment.warm(scene.probe);
+  scene.warmShaders(warm.group);
+  warm.dispose();
+}
 const controls = new Controls();
 controls.carLockDeg = CAR.steering.lockDeg;
 const touch = new TouchControls($('touch'), settings.touch);
@@ -738,12 +746,18 @@ function drawScene(dt: number): void {
 }
 let keepFor: Vehicle[] | null = null;
 
+/** Cases du décor encore à construire (-1 : pas encore compté). */
+let decorLeft = -1;
+
 function frame(now: number): void {
   requestAnimationFrame(frame);
   tick();
   const dt = Math.min(0.1, Math.max(0, (now - lastFrame) / 1000));
   lastFrame = now;
   hud.tick(dt);
+  // Hors course (menus, garage, pause) : le reste du décor se construit en fond, pour que la
+  // course n'ait presque plus rien à fabriquer.
+  if (state !== 'drive' && decorLeft !== 0) decorLeft = track.environment.prepare(scene.probe, 6);
   if (state === 'drive') {
     driveFrame(dt);
     drawScene(dt);

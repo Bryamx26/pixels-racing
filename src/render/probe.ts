@@ -88,6 +88,17 @@ export class MovingProbe {
     return this.env;
   }
 
+  /**
+   * Une carte de reflets vide, de la taille de celles que la reprise en route fabrique. Les shaders
+   * dépendent de cette taille : dessiner la scène une fois avec elle les compile d'avance.
+   */
+  blank(): THREE.WebGLRenderTarget {
+    const cube = new THREE.WebGLCubeRenderTarget(this.size, { type: THREE.HalfFloatType, generateMipmaps: false });
+    const env = this.pmrem.fromCubemap(cube.texture);
+    cube.dispose();
+    return env;
+  }
+
   dispose(): void {
     this.cube?.dispose();
     this.env?.dispose();

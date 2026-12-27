@@ -488,6 +488,25 @@ export class GameScene implements SceneHooks, EffectTarget {
     this.camInit = false;
   }
 
+  /**
+   * Compile d'avance les shaders de la scène et de `extra` (un exemplaire de chaque objet du décor) :
+   * une image dessinée avec la carte de reflets de départ, puis, si les reflets sont repris en route
+   * (qualités haute et ultra), une autre avec une carte de leur taille. Sans cela, chaque shader est
+   * compilé la première fois qu'il sert, en pleine course, et l'image se fige le temps de le faire.
+   */
+  warmShaders(extra: THREE.Object3D): void {
+    this.scene.add(extra);
+    this.render(0);
+    if (this.moving.spacing) {
+      const env = this.scene.environment, tmp = this.moving.blank();
+      this.scene.environment = tmp.texture;
+      this.render(0);
+      this.scene.environment = env;
+      tmp.dispose();
+    }
+    this.scene.remove(extra);
+  }
+
   render(dt: number): void {
     if (this.adaptive) this.adapt(dt);
     const w = WIND.uWindDir.value, k = 1.5 + 3 * WIND.uWind.value;
