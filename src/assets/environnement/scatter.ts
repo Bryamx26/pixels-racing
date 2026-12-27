@@ -58,7 +58,7 @@ export interface ShadowVolume {
   far: number;
 }
 
-/** Marge du tri (m) et distance de caméra qui le fait refaire (m). */
+/** Marge du tri (m) et distance de caméra qui le fait refaire (m), pour un lot qui commence à 0 m. */
 const PACK_MARGIN = 14, PACK_STEP = 4;
 
 interface Cell {
@@ -70,6 +70,8 @@ interface Cell {
   reach: number;
   batches: Batch[];
   built: boolean;
+  /** Un de ses lots a pu être affiché à la dernière image. */
+  shown: boolean;
 }
 
 export interface DecorQuality {
@@ -163,7 +165,7 @@ export class EnvironmentLayer {
         y1 = Math.max(y1, p.y);
         reach = Math.max(reach, b.info.lods[b.info.lods.length - 1] ?? b.info.drawDistance);
       }
-      this.cells.push({ x0: i * CELL, z0: j * CELL, y0, y1, reach, batches: [...batches.values()], built: false });
+      this.cells.push({ x0: i * CELL, z0: j * CELL, y0, y1, reach, batches: [...batches.values()], built: false, shown: false });
     }
     for (const list of byAsset.values()) this.far.push({ info: info(list[0].id), variant: list[0].variant, list, mesh: null, src: null });
     this.stats.cells = this.cells.length;
@@ -297,12 +299,13 @@ export class EnvironmentLayer {
   private pack(im: THREE.InstancedMesh): number {
     const p = this.packed.get(im);
     if (!p) return im.count;
-    const cam = this.cam;
-    if (p.at.distanceToSquared(cam) < PACK_STEP * PACK_STEP) return im.count;
+    const cam = this.cam, { src, range } = p;
+    // Lots lointains : plage large, tri refait moins souvent, avec une marge plus large d'autant.
+    const step = PACK_STEP + range.x * 0.04, margin = PACK_MARGIN + range.x * 0.08;
+    if (p.at.distanceToSquared(cam) < step * step) return im.count;
     p.at.copy(cam);
-    const { src, range } = p;
     const sh = im.castShadow ? this.shadow : null;
-    const lo = Math.max(0, range.x - PACK_MARGIN), hi = range.y + PACK_MARGIN;
+    const lo = Math.max(0, range.x - margin), hi = range.y + margin;
     const lo2 = lo * lo, hi2 = hi * hi;
     const M = src.matrix, C = src.color, R = src.radius;
     const dm = im.instanceMatrix.array as Float32Array, dc = im.instanceColor!.array as Float32Array;
@@ -375,6 +378,15 @@ export class EnvironmentLayer {
         continue;
       }
       built++;
+      // Case au-delà de tous ses niveaux proches : rien à voir, on ne la repasse pas en détail.
+      if (d0 >= c.reach * k + PACK_MARGIN) {
+        if (c.shown) {
+          for (const b of c.batches) for (const m of b.meshes) m.visible = false;
+          c.shown = false;
+        }
+        continue;
+      }
+      c.shown = true;
       for (const b of c.batches)
         b.meshes.forEach((m, l) => {
           const r = this.range(b.info, l);
@@ -394,6 +406,67 @@ export class EnvironmentLayer {
       built++;
     }
     Object.assign(this.stats, { built, nearBatches: near, farBatches: farN, drawCalls: draws, instances });
+  }
+
+  /**
+   * Préparation au chargement : un exemplaire de chaque modèle (asset, variante, niveau), posé au
+   * point donné. Dessiné une fois avec la scène, il fait compiler tous les shaders du décor (image
+   * et ombre) avant la course, au lieu d'un arrêt d'image la première fois qu'un objet paraît.
+   * Fabrique aussi d'avance modèles et textures. À retirer de la scène après ce dessin (dispose).
+   */
+  warm(at: THREE.Vector3): { group: THREE.Group; dispose: () => void } {
+    const group = new THREE.Group();
+    group.name = 'Prechauffage';
+    if (!this.lib.ready) return { group, dispose: () => {} };
+    const seen = new Set<string>();
+    const pose = new THREE.Matrix4().makeTranslation(at.x, at.y, at.z);
+    for (const p of this.placements) {
+      const a = info(p.id), key = `${p.id}:${p.variant}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      for (let l = 0; l <= a.lods.length; l++) {
+        const model = this.lib.model(a.id, p.variant, l);
+        const im = new THREE.InstancedMesh(model.geometry, ranged(model.material, this.range(a, l)), 1);
+        im.setMatrixAt(0, pose);
+        im.setColorAt(0, col.setRGB(1, 1, 1));
+        im.castShadow = a.shadows && l === shadowLod(a);
+        im.receiveShadow = a.category !== 'ambiance' || a.id === 'debris';
+        if (a.id === 'brouillard' || a.id === 'particules') im.renderOrder = 4;
+        im.frustumCulled = false;
+        group.add(im);
+      }
+    }
+    return {
+      group,
+      dispose: () => {
+        group.removeFromParent();
+        for (const m of group.children as THREE.InstancedMesh[]) m.dispose();
+      },
+    };
+  }
+
+  /**
+   * Construit, hors course (menus, garage), les cases pas encore prêtes, de la plus proche du
+   * point à la plus lointaine, pendant `budgetMs` au plus. Renvoie le nombre de cases restantes.
+   */
+  prepare(at: THREE.Vector3, budgetMs: number): number {
+    if (!this.lib.ready) return this.cells.length;
+    const t0 = performance.now();
+    for (const f of this.far) {
+      if (!f.mesh) this.buildFar(f);
+      if (performance.now() - t0 > budgetMs) return -1;
+    }
+    let left = 0;
+    const dist = (c: Cell) => Math.hypot(c.x0 + CELL / 2 - at.x, c.z0 + CELL / 2 - at.z);
+    const todo = this.cells.filter((c) => !c.built).sort((a, b) => dist(a) - dist(b));
+    for (const c of todo) {
+      if (performance.now() - t0 > budgetMs) {
+        left++;
+        continue;
+      }
+      this.build(c);
+    }
+    return left;
   }
 
   /** Construit d'un coup les cases à moins de `radius` m du point (chargement, reflets). */
