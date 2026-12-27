@@ -9,6 +9,7 @@ import type { CarId } from '../cars';
 import { createSportSedan, type SportSedan } from '../vehicles/sportSedan';
 import { createRallyHatch } from '../vehicles/rallyHatch';
 import { CarGrime } from './carLook';
+import { mergeStatic } from './mergeStatic';
 
 interface Deformable {
   attr: THREE.BufferAttribute;
@@ -34,6 +35,8 @@ export class CarView {
 
   /** Poussière, boue et neige sur la caisse ; lumière de contour. */
   readonly grime: CarGrime;
+  /** Maillages retirés par la fusion des pièces fixes. */
+  readonly merged: number;
   /** La voiture projette son ombre. */
   castsShadow = true;
 
@@ -49,6 +52,13 @@ export class CarView {
       if ((o as THREE.Mesh).isMesh) o.castShadow = true;
       if (o.name === 'SteeringWheelSpin') this.steeringWheel = o;
     });
+    // Pièces fixes de même matière fondues en un maillage : ~4 fois moins d'appels de dessin, même
+    // image. Avant la déformation, qui lie alors les sommets des pièces fusionnées.
+    const moving: THREE.Object3D[] = [this.sedan.body, ...this.sedan.wheels.flatMap((w) => [w.steer, w.spin])];
+    if (this.steeringWheel) moving.push(this.steeringWheel);
+    const merged = mergeStatic(this.group, moving);
+    this.merged = merged.removed;
+    for (const g of merged.geometries) this.owned.add(g);
     this.prepareDeform();
     const m = this.sedan.materials;
     this.grime = new CarGrime(car, this.group, this.sedan.body, [

@@ -721,7 +721,7 @@ function drawScene(dt: number): void {
   if (Math.hypot(near.x - car.pos.x, near.z - car.pos.z) > 60) nearSample = circuit.nearest(car.pos.x, car.pos.z);
   track.tufts.update(nearSample);
   track.environment.setQuality(scene.decor);
-  track.environment.update(scene.camera);
+  track.environment.update(scene.camera, undefined, scene.renderer.shadowMap.enabled ? scene.shadowVolume : null);
   // Vent, public qui suit les voitures, lumière sous les arbres, rayons de soleil.
   track.live.update(dt, scene.camera, scene, crowdCars);
   if (state === 'drive' && nearSample >= 0)

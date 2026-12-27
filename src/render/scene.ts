@@ -331,6 +331,19 @@ export class GameScene implements SceneHooks, EffectTarget {
     this.mirror.pools = pools;
   }
 
+  private shadowZone = { origin: new THREE.Vector3(), dir: new THREE.Vector3(), radius: SHADOW_HALF * Math.SQRT2, far: 420 };
+  /**
+   * Volume où les ombres du soleil sont calculées (cylindre autour de la caméra d'ombre) : le décor
+   * n'envoie à la passe d'ombre que ce qui peut y tomber. Valable après updateCamera/showcase.
+   */
+  get shadowVolume(): { origin: THREE.Vector3; dir: THREE.Vector3; radius: number; far: number } {
+    const z = this.shadowZone;
+    z.origin.copy(this.sun.position);
+    z.dir.copy(this.sun.target.position).sub(this.sun.position).normalize();
+    z.far = this.sun.shadow.camera.far;
+    return z;
+  }
+
   /** Direction vers le soleil (celle du ciel et des ombres). */
   get sunDirection(): THREE.Vector3 {
     return this.sky.sunDir;
